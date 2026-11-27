@@ -3,6 +3,7 @@ package com.tinyclass;
 import com.tinyclass.auth.*;
 import com.tinyclass.support.ApiBrowser;
 import com.tinyclass.support.ApiBrowser.Result;
+import com.tinyclass.support.MailpitInbox;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,14 +12,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 import java.net.*;
 import java.net.http.*;
-import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.tinyclass.support.ConsentFixtures.acceptedConsent;
+import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "tinyclass.auth.attempt-limit=1000", "tinyclass.mail.cooldown-seconds=0"
@@ -33,6 +37,8 @@ class FamilyAndRecoveryTests {
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
     @Autowired JavaMailSender mailSender;
+    @Autowired AccountRecoveryService recovery;
+    @Autowired PlatformTransactionManager transactions;
 
     @BeforeEach
     void resetDedicatedDatabaseAndTestMailbox() throws Exception {
@@ -65,7 +71,7 @@ class FamilyAndRecoveryTests {
             String token = mailToken(PARENT);
             assertThat(parent.post("/auth/email-verifications/confirm", Map.of("token", token)).status()).isEqualTo(200);
             assertThat(parent.post("/auth/email-verifications/confirm", Map.of("token", token)).status()).isEqualTo(400);
-            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation.raw(), "relationshipLabel", "Mẹ")).status()).isEqualTo(200);
+            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation.raw(), "relationshipLabel", "Mẹ", "consent", acceptedConsent())).status()).isEqualTo(200);
             assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation.raw())).status()).isEqualTo(400);
             var children = parent.get("/family/children");
             assertThat(children.data().size()).isEqualTo(1);
@@ -75,6 +81,55 @@ class FamilyAndRecoveryTests {
             assertThat(jdbc.queryForObject("select count(*) from student_guardians", Integer.class)).isEqualTo(1);
             assertThat(jdbc.queryForObject("select token_hash from auth_tokens limit 1", String.class)).matches("[a-f0-9]{64}").isNotEqualTo(token);
             assertThat(jdbc.queryForObject("select token_hash from guardian_invitations limit 1", String.class)).matches("[a-f0-9]{64}").isNotEqualTo(invitation.raw());
+        }
+    }
+
+    @Test
+    void consentForAnOlderChildIsExplicitAndSupportsExportDeletionRequestAndWithdrawal() throws Exception {
+        seedParent(PARENT);
+        try (var teacher = login(TEACHER); var parent = login(PARENT)) {
+            var created = teacher.post("/students", Map.of("fullName", "Child with consent", "birthDate", "2017-04-08",
+                    "internalNote", "PRIVATE_CHILD_NOTE"));
+            assertThat(created.status()).isEqualTo(201);
+            String child = created.data().path("id").stringValue();
+            var invitation = invite(teacher, child, PARENT);
+            String privacy = "/family/children/" + child + "/privacy";
+            var notice = parent.post("/family/invitations/privacy-notice", Map.of("token", invitation.raw()));
+            assertThat(notice.data().path("childConsentRequired").asBoolean()).isTrue();
+            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation.raw()))
+                    .body().path("code").stringValue()).isEqualTo("PRIVACY_CONSENT_REQUIRED");
+            var consent = new HashMap<>(acceptedConsent());
+            consent.put("childConfirmed", false);
+            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation.raw(), "consent", consent))
+                    .body().path("code").stringValue()).isEqualTo("CHILD_CONSENT_REQUIRED");
+            consent.put("childConfirmed", true);
+            consent.put("videosAllowed", false);
+            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation.raw(), "consent", consent)).status()).isEqualTo(200);
+            assertThat(parent.get(privacy).data().path("consent").path("videosAllowed").asBoolean()).isFalse();
+
+            assertThat(parent.post(privacy + "/export", Map.of()).status()).isEqualTo(409);
+            assertThat(parent.post("/auth/reauthenticate", Map.of("password", PASSWORD)).status()).isEqualTo(200);
+            var exported = parent.post(privacy + "/export", Map.of());
+            assertThat(exported.status()).isEqualTo(200);
+            assertThat(exported.data().path("childId").stringValue()).isEqualTo(child);
+            assertThat(exported.data().path("consentHistory").get(0).path("childConfirmed").asBoolean()).isTrue();
+            assertThat(exported.body().toString()).doesNotContain("PRIVATE_CHILD_NOTE");
+
+            String request = parent.post(privacy + "/deletion-requests", Map.of()).data().path("id").stringValue();
+            assertThat(parent.post(privacy + "/deletion-requests", Map.of()).data().path("id").stringValue()).isEqualTo(request);
+            String teacherPath = "/students/" + child + "/privacy/deletion-requests";
+            assertThat(teacher.get(teacherPath).data().get(0).path("id").stringValue()).isEqualTo(request);
+            assertThat(teacher.post(teacherPath + "/" + request + "/resolution", Map.of("resolution", "DECLINED", "response", "Cần giữ chứng từ hiện có.")).status()).isEqualTo(200);
+            assertThat(parent.get(privacy).data().path("deletionRequests").get(0).path("resolution").stringValue()).isEqualTo("DECLINED");
+
+            var spentProof = parent.post(privacy + "/withdrawals", Map.of());
+            assertThat(spentProof.status()).isEqualTo(409);
+            assertThat(spentProof.body().path("code").stringValue()).isEqualTo("REAUTHENTICATION_REQUIRED");
+            assertThat(parent.post("/auth/reauthenticate", Map.of("password", PASSWORD)).status()).isEqualTo(200);
+            assertThat(parent.post(privacy + "/withdrawals", Map.of()).status()).isEqualTo(200);
+            assertThat(parent.get("/family/children/" + child).status()).isEqualTo(404);
+            assertThat(jdbc.queryForList("SELECT decision FROM child_privacy_events ORDER BY created_at", String.class))
+                    .containsExactly("ACCEPTED", "WITHDRAWN");
         }
     }
 
@@ -246,20 +301,48 @@ class FamilyAndRecoveryTests {
     }
 
     @Test
-    void failedSmtpDoesNotLeaveAPartiallyRegisteredParent() throws Exception {
+    void failedSmtpRetriesAfterRegistrationWithoutIssuingAnotherToken() throws Exception {
         try (var teacher = login(TEACHER); var parent = browser()) {
             var invitation = invite(teacher, child(teacher, "SMTP failure child"), PARENT);
             var sender = (JavaMailSenderImpl) mailSender;
             int savedPort = sender.getPort();
+            String queuedPayload;
             try {
                 sender.setPort(1);
-                var failure = register(parent, PARENT, invitation.raw());
-                assertThat(failure.status()).isEqualTo(503);
-                assertThat(failure.body().toString()).doesNotContain("smtp", "token=", PASSWORD);
-                assertThat(users.findByEmail(PARENT)).isEmpty();
-                assertThat(jdbc.queryForObject("select count(*) from auth_tokens", Integer.class)).isZero();
+                var registered = register(parent, PARENT, invitation.raw());
+                assertThat(registered.status()).isEqualTo(201);
+                assertThat(registered.body().toString()).doesNotContain("smtp", "token=", PASSWORD);
+                assertThat(users.findByEmail(PARENT)).isPresent();
+                assertThat(jdbc.queryForObject("select count(*) from auth_tokens", Integer.class)).isOne();
+                await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(jdbc.queryForObject("""
+                        select count(*) from account_mail_outbox
+                         where attempts = 1 and next_attempt_at between now() and now() + interval '15 seconds'
+                        """, Integer.class)).isOne());
+                queuedPayload = jdbc.queryForObject("select encode(payload, 'escape') from account_mail_outbox", String.class);
             } finally { sender.setPort(savedPort); }
-            assertThat(register(parent, PARENT, invitation.raw()).status()).isEqualTo(201);
+            jdbc.update("update account_mail_outbox set next_attempt_at = now()");
+            String token = mailToken(PARENT);
+            assertThat(queuedPayload).doesNotContain(token, invitation.raw(), PARENT);
+            assertThat(parent.post("/auth/email-verifications/confirm", Map.of("token", token)).status()).isEqualTo(200);
+            assertThat(jdbc.queryForObject("select count(*) from auth_tokens", Integer.class)).isOne();
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                    "select count(*) from account_mail_outbox", Integer.class)).isZero());
+        }
+    }
+
+    @Test
+    void rollingBackRegistrationAlsoRollsBackQueuedEmail() throws Exception {
+        try (var teacher = login(TEACHER)) {
+            var invitation = invite(teacher, child(teacher, "Rollback child"), PARENT);
+            new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+                recovery.register(new AccountRecoveryService.RegisterInput("Synthetic parent", PARENT, PASSWORD,
+                        invitation.raw()), "outbox-rollback-test");
+                assertThat(jdbc.queryForObject("select count(*) from account_mail_outbox", Integer.class)).isOne();
+                transaction.setRollbackOnly();
+            });
+            assertThat(users.findByEmail(PARENT)).isEmpty();
+            assertThat(jdbc.queryForObject("select count(*) from auth_tokens", Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("select count(*) from account_mail_outbox", Integer.class)).isZero();
         }
     }
 
@@ -282,20 +365,14 @@ class FamilyAndRecoveryTests {
         return parent.post("/auth/register", Map.of("email", email, "password", PASSWORD, "displayName", "Synthetic parent", "invitationToken", invitation));
     }
     private Result accept(ApiBrowser parent, Invitation invitation) throws Exception {
-        var result = parent.post("/guardian-invitations/accept", Map.of("token", invitation.raw()));
+        var result = parent.post("/guardian-invitations/accept", Map.of("token", invitation.raw(), "consent", acceptedConsent()));
         assertThat(result.status()).isEqualTo(200); return result;
     }
     private Result acceptAfter(ApiBrowser client, String raw, CountDownLatch start) {
-        try { start.await(); return client.post("/guardian-invitations/accept", Map.of("token", raw)); }
+        try { start.await(); return client.post("/guardian-invitations/accept", Map.of("token", raw, "consent", acceptedConsent())); }
         catch (Exception exception) { throw new CompletionException(exception); }
     }
-    private String mailToken(String email) throws Exception {
-        try (var http = HttpClient.newHttpClient()) {
-            var response = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:18026/view/latest.txt?query="
-                    + URLEncoder.encode("to:" + email, StandardCharsets.UTF_8))).GET().build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).isEqualTo(200);
-            var match = Pattern.compile("#token=([A-Za-z0-9_-]{43})").matcher(response.body());
-            assertThat(match.find()).isTrue(); return match.group(1);
-        }
+    private String mailToken(String email) {
+        return MailpitInbox.awaitActiveToken(jdbc, email);
     }
 }

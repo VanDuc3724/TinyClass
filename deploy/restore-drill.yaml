@@ -1,0 +1,24 @@
+name: tinyclass-restore-drill
+
+services:
+  postgres:
+    image: postgres:17.11-alpine
+    environment:
+      POSTGRES_DB: tinyclass_restore
+      POSTGRES_USER: tinyclass_restore
+      POSTGRES_PASSWORD: ${TINYCLASS_RESTORE_DB_PASSWORD:?Set a restore-drill password}
+    networks: [isolated]
+    volumes:
+      - restore_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tinyclass_restore -d tinyclass_restore"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+networks:
+  isolated:
+    internal: true
+
+volumes:
+  restore_data:

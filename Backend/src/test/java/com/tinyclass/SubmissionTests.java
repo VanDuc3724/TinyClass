@@ -39,8 +39,16 @@ class SubmissionTests {
     Scenario scenario(ApiBrowser t,String mode,List<String> types,boolean classroom,Instant available) throws Exception {
         var lesson=t.post("/lessons",Map.of("title","Sản phẩm thử nghiệm","defaultCompletionMode",mode,"defaultResponseTypes",types,"topicIds",List.of(),"blocks",List.of(Map.of("type","TEXT","textContent","Synthetic activity"))));
         assertThat(lesson.status()).isEqualTo(201);String l=lesson.data().path("id").stringValue();assertThat(t.post("/lessons/"+l+"/publish",Map.of("version",0)).status()).isEqualTo(200);
-        String child=t.post("/students",Map.of("fullName","Synthetic child","internalNote","Private teacher-only note")).data().path("id").stringValue();
-        for(UUID parent:List.of(parentId,secondId))jdbc.update("insert into student_guardians(id,student_id,guardian_user_id,status,linked_at,created_at,updated_at) values(?,?,?,'ACTIVE',now(),now(),now())",UUID.randomUUID(),UUID.fromString(child),parent);
+        String child=t.post("/students",Map.of("fullName","Synthetic child","birthDate","2022-04-08","internalNote","Private teacher-only note")).data().path("id").stringValue();
+        for (UUID parent : List.of(parentId, secondId)) {
+            UUID link = UUID.randomUUID();
+            jdbc.update("insert into student_guardians(id,student_id,guardian_user_id,status,linked_at,created_at,updated_at) values(?,?,?,'ACTIVE',now(),now(),now())",link,UUID.fromString(child),parent);
+            jdbc.update("""
+                    INSERT INTO child_privacy_events(guardian_link_id, notice_version, decision, age_source,
+                        child_consent_required, child_confirmed, photos_allowed, videos_allowed)
+                    VALUES (?, ?, 'ACCEPTED', 'PROFILE', true, true, true, true)
+                    """, link, com.tinyclass.family.ChildPrivacyService.NOTICE_VERSION);
+        }
         String c=null;
         if(classroom) {c=t.post("/classes",Map.of("name","Submission class","capacity",10)).data().path("id").stringValue(); t.post("/classes/"+c+"/activate",Map.of("version",0));assertThat(t.post("/classes/"+c+"/enrollments",Map.of("studentId",child)).status()).isEqualTo(201);}
         var body=new LinkedHashMap<String,Object>();body.put("title","Lần giao sản phẩm");body.put("sourceType","LESSON");body.put("lessonId",l);body.put("targetType",classroom?"CLASS":"STUDENT");body.put(classroom?"classId":"studentId",classroom?c:child);body.put("availableAt",available.toString());body.put("dueAt",available.plusSeconds(1).toString());body.put("clientRequestId",UUID.randomUUID());
@@ -172,6 +180,27 @@ class SubmissionTests {
             assertThat(p.post(itemPath(s)+"/submissions",Map.of()).status()).isEqualTo(409);
             assertThat(review(t,pending,"ACCEPTED","Đã ghi nhận").path("progress").path("status").stringValue()).isEqualTo("COMPLETED");
             assertThat(t.get("/assignments/"+s.assignment()+"/students/"+s.child()+"/progress").data().path("items").get(0).path("canReopen").booleanValue()).isFalse();
+        }
+    }
+
+    @Test void withdrawingPhotoConsentHidesExistingImageBytesAndKeepsTheTextResponse() throws Exception {
+        try (var teacher = login(TEACHER); var parent = login(FIRST)) {
+            var scenario = scenario(teacher, "TEACHER_REVIEW", List.of("TEXT", "IMAGE"), false, Instant.now().minusSeconds(20));
+            var draft = draft(parent, scenario);
+            String photo = upload(parent, scenario, draft);
+            var submitted = send(parent, save(parent, draft, "Text retained with the assignment", List.of(photo)));
+            String teacherPath = "/submissions/" + submitted.path("id").stringValue();
+            assertThat(teacher.binaryGet(teacherPath + "/files/" + photo + "/content", Map.of()).statusCode()).isEqualTo(200);
+
+            var choices = new HashMap<>(com.tinyclass.support.ConsentFixtures.acceptedConsent());
+            choices.put("photosAllowed", false);
+            String childPath = "/family/children/" + scenario.child();
+            assertThat(parent.put(childPath + "/privacy/consent", choices).status()).isEqualTo(200);
+            assertThat(parent.binaryGet(familyFile(scenario, submitted, photo), Map.of()).statusCode()).isEqualTo(404);
+            assertThat(teacher.binaryGet(teacherPath + "/files/" + photo + "/content", Map.of()).statusCode()).isEqualTo(404);
+            var detail = teacher.get(teacherPath).data();
+            assertThat(detail.path("attachments").size()).isZero();
+            assertThat(detail.path("textResponse").stringValue()).isEqualTo("Text retained with the assignment");
         }
     }
 

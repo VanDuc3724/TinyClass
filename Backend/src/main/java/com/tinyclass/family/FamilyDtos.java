@@ -1,5 +1,6 @@
 package com.tinyclass.family;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.*;
 import java.util.UUID;
@@ -10,7 +11,8 @@ public final class FamilyDtos {
         public InviteInput { if (email != null) email = email.strip().toLowerCase(java.util.Locale.ROOT); }
     }
     public record TokenInput(@NotBlank @Size(min = 32, max = 256) String token) {}
-    public record AcceptInput(@NotBlank @Size(min = 32, max = 256) String token, @Size(max = 50) String relationshipLabel) {}
+    public record AcceptInput(@NotBlank @Size(min = 32, max = 256) String token, @Size(max = 50) String relationshipLabel,
+            @Valid ChildPrivacyService.ConsentInput consent) {}
     public record InvitationView(UUID id, String invitedEmail, String status, Instant expiresAt, Long version) {
         static InvitationView from(GuardianInvitation invitation) {
             return new InvitationView(invitation.getId(), invitation.getInvitedEmail(), invitation.displayStatus(),

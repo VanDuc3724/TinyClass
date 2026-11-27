@@ -1,8 +1,8 @@
 openapi: "3.1.0"
 info:
   title: "TinyClass API"
-  version: "0.0.16"
-  description: "Implemented through V20: accounts/classes/family, database-backed LOCAL media, learning/products/reviews, schedule/attendance/notes, tuition/invoices/payments, class announcements/personal updates/dashboard, and three learning games with authoritative persisted play, snapshot assignments and child collections. Real Google configuration, Drive adapter, makeup and production release work remain deferred."
+  version: "0.0.17"
+  description: "HTTP contract for accounts and classes, family learning and child privacy, LOCAL and Google Drive storage, scheduling, billing, communications and games. Migrations through V30."
 servers:
   -
     url: "/api/v1"
@@ -51,7 +51,7 @@ paths:
         - "Storage"
       operationId: "listStorageConnections"
       summary: "List safe storage configuration"
-      description: "TEACHER only. Lazily initializes the default LOCAL connection under the user lock. Root paths, storage keys and OAuth secrets are not returned. Only LOCAL is connected in this milestone."
+      description: "TEACHER only. Initializes LOCAL if needed, lists available connections and identifies the current default. Quota and usage are totals across both stores, including family submissions. Root and object IDs and OAuth credentials are private."
       security:
         -
           sessionCookie: []
@@ -118,6 +118,131 @@ paths:
           headers:
             X-Request-ID:
               "$ref": "#/components/headers/RequestId"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ApiError"
+  "/storage-connections/drive":
+    get:
+      tags: ["Storage"]
+      operationId: "getDriveStorageSettings"
+      summary: "Get Google Drive availability"
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: "Whether the server enables Drive authorization."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/DriveStorageSettingsResponse"
+        default:
+          description: "Missing teacher session or permission."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ApiError"
+  "/storage-connections/drive/connect":
+    post:
+      tags: ["Storage"]
+      operationId: "startDriveAuthorization"
+      summary: "Authorize the teacher's Google Drive"
+      description: "TEACHER only. Create a single-use, session-bound state with PKCE for the separate Drive OAuth client with the drive.file scope. Navigate to the returned URL. Starting a new attempt replaces the previous attempt."
+      security:
+        - sessionCookie: []
+      parameters:
+        - "$ref": "#/components/parameters/Csrf"
+      responses:
+        "200":
+          description: "Authorization URL."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/DriveAuthorizationResponse"
+        default:
+          description: "Drive disabled, missing teacher session or permission."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ApiError"
+  "/storage-connections/drive/callback":
+    get:
+      tags: ["Storage"]
+      operationId: "completeDriveAuthorization"
+      summary: "Process the separate Google Drive authorization callback"
+      description: "Requires the initiating teacher session. Reconnection uses the original Google account and folder. Redirects to the teacher's account with a result code."
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: "state"
+          in: "query"
+          schema:
+            type: "string"
+        - name: "code"
+          in: "query"
+          schema:
+            type: "string"
+        - name: "error"
+          in: "query"
+          schema:
+            type: "string"
+      responses:
+        "303":
+          description: "Return to the account's storage section."
+          headers:
+            Location:
+              schema:
+                type: "string"
+              example: "/teacher/account?drive=connected#storage"
+        default:
+          description: "Missing teacher session or permission."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ApiError"
+  "/storage-connections/drive/disconnect":
+    post:
+      tags: ["Storage"]
+      operationId: "disconnectDriveStorage"
+      summary: "Disconnect the teacher's Google Drive"
+      description: "Removes the stored credential and pauses uploads and reads for the connection. Files and metadata remain in their original locations. Change the default separately to resume uploads to LOCAL."
+      security:
+        - sessionCookie: []
+      parameters:
+        - "$ref": "#/components/parameters/Csrf"
+      responses:
+        "200":
+          description: "Storage connection disconnected."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/BooleanResponse"
+        default:
+          description: "Missing teacher session or permission."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/ApiError"
+  "/storage-connections/{id}/default":
+    post:
+      tags: ["Storage"]
+      operationId: "selectDefaultStorage"
+      summary: "Set the connection used for new files and family submissions"
+      description: "TEACHER only. The connection must be connected and belong to the current teacher. Existing files keep their original connection."
+      security:
+        - sessionCookie: []
+      parameters:
+        - "$ref": "#/components/parameters/Id"
+        - "$ref": "#/components/parameters/Csrf"
+      responses:
+        "200":
+          description: "Default storage updated."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/BooleanResponse"
+        default:
+          description: "Missing connection, unavailable storage, teacher session or permission."
           content:
             "application/json":
               schema:
@@ -233,7 +358,7 @@ paths:
         - "Storage"
       operationId: "uploadFile"
       summary: "Upload a private file"
-      description: "TEACHER only; CSRF header required. Tika detection is checked against extension and declared MIME. Images 10 MiB, audio 20 MiB, PDF 50 MiB, MP4/WebM 200 MiB; overall request limit 201 MiB. User-locked quota reservation (default 5 GiB), SHA-256 and private server-generated key. UPLOADING becomes READY after the atomic write; failures retain FAILED metadata without switching storage. Parents cannot upload through this endpoint."
+      description: "TEACHER only; CSRF header required. Choose a connected LOCAL or Google Drive connection, or use the teacher's default. Tika detection is checked against extension and declared MIME. Images 10 MiB, audio including M4A 20 MiB, PDF 50 MiB, MP4/WebM 200 MiB; overall request limit 201 MiB. Quota reservation (default 5 GiB) covers both stores. SHA-256 is recorded at completion. UPLOADING becomes READY after the write; failures retain FAILED metadata without switching storage."
       security:
         -
           sessionCookie: []
@@ -402,6 +527,43 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/ApiError"
+    delete:
+      tags: ["Storage"]
+      operationId: "deleteFile"
+      summary: "Delete an owned file that is no longer in use"
+      description: "Available to teachers. Local storage quota is released when the deletion is recorded. Google Drive deletion is retried in the background."
+      security:
+        - sessionCookie: []
+      parameters:
+        - "$ref": "#/components/parameters/RequestId"
+        - "$ref": "#/components/parameters/Csrf"
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "version"
+          in: "query"
+          required: true
+          schema:
+            type: "integer"
+            format: "int64"
+      responses:
+        "200":
+          description: "Deleted or already deleted."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/BooleanResponse"
+        "401":
+          description: "No active session."
+        "403":
+          description: "Requires a teacher session and a valid CSRF token."
+        "404":
+          description: "File is missing or owned by another teacher."
+        "409":
+          description: "Version mismatch, upload in progress or file still referenced."
   "/files/{id}/policy":
     patch:
       tags:
@@ -500,7 +662,7 @@ paths:
         - "Storage"
       operationId: "teacherFilecontent"
       summary: "Stream an owned file (content)"
-      description: "Session and current resource access are checked before streaming. Resource support handles RFC 9110 ranges. Responses are private, no-store with a SHA-256 ETag (If-None-Match gives 304 only after the same checks pass) and nosniff; family download also requires the live learnerDownloadAllowed flag. No public filesystem/Drive URL."
+      description: "After authorization, streams RFC 9110 ranges and a SHA-256 ETag. Lesson assets use private, no-cache and other file purposes use private, no-store. Conditional requests require current access."
       security:
         -
           sessionCookie: []
@@ -623,7 +785,7 @@ paths:
         - "Storage"
       operationId: "teacherFiledownload"
       summary: "Stream an owned file (download)"
-      description: "Session and current resource access are checked before streaming. Resource support handles RFC 9110 ranges. Responses are private, no-store with a SHA-256 ETag (If-None-Match gives 304 only after the same checks pass) and nosniff; family download also requires the live learnerDownloadAllowed flag. No public filesystem/Drive URL."
+      description: "After authorization, streams RFC 9110 ranges and a SHA-256 ETag. Lesson assets use private, no-cache and other file purposes use private, no-store. Conditional requests require current access."
       security:
         -
           sessionCookie: []
@@ -3339,7 +3501,7 @@ paths:
         - "Family learning"
       operationId: "familyFilecontent"
       summary: "Stream the child's assigned file (content)"
-      description: "Session and current resource access are checked before streaming. Resource support handles RFC 9110 ranges. Responses are private, no-store with a SHA-256 ETag (If-None-Match gives 304 only after the same checks pass) and nosniff; family download also requires the live learnerDownloadAllowed flag. No public filesystem/Drive URL."
+      description: "After checking current guardian and lesson access, streams RFC 9110 ranges using private, no-cache and a SHA-256 ETag. Conditional requests require the same permissions."
       security:
         -
           sessionCookie: []
@@ -3476,7 +3638,7 @@ paths:
         - "Family learning"
       operationId: "familyFiledownload"
       summary: "Stream the child's assigned file (download)"
-      description: "Session and current resource access are checked before streaming. Resource support handles RFC 9110 ranges. Responses are private, no-store with a SHA-256 ETag (If-None-Match gives 304 only after the same checks pass) and nosniff; family download also requires the live learnerDownloadAllowed flag. No public filesystem/Drive URL."
+      description: "Checks current guardian and lesson access and learnerDownloadAllowed before streaming RFC 9110 ranges. Responses use private, no-cache and a SHA-256 ETag."
       security:
         -
           sessionCookie: []
@@ -3734,7 +3896,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ApiError"
         "429":
-          description: "TOO_MANY_ATTEMPTS. Default 20 setup/login requests per remote address per 60 seconds on one server instance."
+          description: "TOO_MANY_ATTEMPTS. Default 20 setup requests per client address or 10 per normalized email per 60 seconds."
           headers:
             X-Request-ID:
               "$ref": "#/components/headers/RequestId"
@@ -3742,13 +3904,94 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/ApiError"
+  "/auth/child-mode/email-code":
+    post:
+      tags: ["Authentication"]
+      operationId: "sendParentAccessEmailCode"
+      summary: "Send a parent access code for a parent account with no password"
+      security:
+        - sessionCookie: []
+      parameters:
+        - "$ref": "#/components/parameters/Csrf"
+      responses:
+        "202":
+          description: "Queued an eight-digit single-use code to the verified address. The code expires in 10 minutes."
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required: ["data"]
+                properties:
+                  data:
+                    type: "object"
+                    required: ["challengeId"]
+                    properties:
+                      challengeId:
+                        type: "string"
+                        format: "uuid"
+        "401":
+          description: "No valid parent session or verified email challenge unavailable."
+        "403":
+          description: "Wrong role or invalid CSRF token."
+        "429":
+          description: "Rate limit or mail cooldown reached."
+        "503":
+          description: "Mail delivery unavailable."
+  "/auth/child-mode/unlock":
+    post:
+      tags: ["Authentication"]
+      operationId: "verifyParentAccess"
+      summary: "Verify a parent password or single-use email code before leaving child mode"
+      security:
+        - sessionCookie: []
+      parameters:
+        - "$ref": "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              oneOf:
+                - type: "object"
+                  required: ["password"]
+                  properties:
+                    password:
+                      type: "string"
+                      minLength: 1
+                      maxLength: 128
+                      writeOnly: true
+                - type: "object"
+                  required: ["challengeId", "code"]
+                  properties:
+                    challengeId:
+                      type: "string"
+                      format: "uuid"
+                    code:
+                      type: "string"
+                      pattern: "^[0-9]{8}$"
+                      writeOnly: true
+      responses:
+        "200":
+          description: "Parent verified. Email codes are consumed when accepted."
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/BooleanResponse"
+        "400":
+          description: "Invalid request body."
+        "401":
+          description: "No active session or incorrect, expired or previously used credential."
+        "403":
+          description: "Wrong role or invalid CSRF token."
+        "429":
+          description: "Rate limit reached."
   "/auth/login":
     post:
       tags:
         - "Authentication"
       operationId: "login"
       summary: "Sign in with email and password"
-      description: "Rotates the session ID and CSRF token; stores authentication in HttpOnly JSESSIONID. Unknown, disabled or incorrect-password accounts receive the same error. No bearer token is returned."
+      description: "Rotates the session ID and CSRF token, persists the session in PostgreSQL and issues an HttpOnly JSESSIONID cookie. Unknown, disabled or incorrect-password accounts receive the same error."
       security: []
       parameters:
         -
@@ -3799,7 +4042,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ApiError"
         "429":
-          description: "TOO_MANY_ATTEMPTS. Default 20 setup/login requests per remote address per 60 seconds on one server instance."
+          description: "TOO_MANY_ATTEMPTS. Default 20 login attempts per client address or 10 per normalized email per 60 seconds."
           headers:
             X-Request-ID:
               "$ref": "#/components/headers/RequestId"
@@ -5999,7 +6242,7 @@ paths:
         - "Family"
       operationId: "acceptGuardianInvitation"
       summary: "Accept the matching invitation as a verified ACTIVE parent"
-      description: "Locks the student and checks invitation/email/verification. Creates or explicitly reactivates a unique link atomically with consuming the invitation. Concurrent acceptance succeeds only once."
+      description: "Checks the invitation and verified matching email. Records the current consent notice, separate image and video choices and assent when the child is seven or older, then consumes the invitation and grants access atomically. Concurrent acceptance succeeds only once."
       security:
         -
           sessionCookie: []
@@ -6078,6 +6321,195 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/ApiError"
+  "/family/notification-preferences":
+    get:
+      tags: [Communications]
+      operationId: getParentNotificationPreferences
+      summary: Read a verified parent's optional notification email preference
+      security: [{sessionCookie: []}]
+      responses:
+        "200":
+          description: Email preference and availability
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/ParentNotificationPreferencesResponse"}
+    put:
+      tags: [Communications]
+      operationId: updateParentNotificationPreferences
+      summary: Enable or disable optional email for major learning and billing events
+      security: [{sessionCookie: []}]
+      parameters: [{"$ref": "#/components/parameters/Csrf"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emailEnabled]
+              properties:
+                emailEnabled: {type: boolean}
+      responses:
+        "200":
+          description: Saved preference
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/ParentNotificationPreferencesResponse"}
+  "/family/invitations/privacy-notice":
+    post:
+      tags: [Family]
+      operationId: getInvitationPrivacyNotice
+      summary: Get the notice for the verified parent invited to the child's profile
+      security: [{sessionCookie: []}]
+      parameters: [{"$ref": "#/components/parameters/Csrf"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TokenInput"}
+      responses:
+        "200":
+          description: Current notice and whether the child's assent is required
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {"$ref": "#/components/schemas/ChildPrivacyNotice"}
+        "403":
+          description: Mismatched or unverified parent
+  "/family/children/{child}/privacy":
+    parameters: [{"$ref": "#/components/parameters/PrivacyChildId"}]
+    get:
+      tags: [Family]
+      operationId: getChildPrivacy
+      summary: Read the notice, the parent's decision, and their deletion requests
+      security: [{sessionCookie: []}]
+      responses:
+        "200":
+          description: Privacy choices for the verified guardian's active link
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/ChildPrivacyStatusResponse"}
+        "404":
+          description: Child outside the current family link
+  "/family/children/{child}/privacy/consent":
+    parameters: [{"$ref": "#/components/parameters/PrivacyChildId"}]
+    put:
+      tags: [Family]
+      operationId: updateChildPrivacyConsent
+      summary: Record updated consent choices for this child
+      security: [{sessionCookie: []}]
+      parameters: [{"$ref": "#/components/parameters/Csrf"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/ChildPrivacyConsentInput"}
+      responses:
+        "200":
+          description: Updated privacy choices
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/ChildPrivacyStatusResponse"}
+        "400":
+          description: Current notice, representative consent, valid age or child's assent is missing
+  "/family/children/{child}/privacy/withdrawals":
+    parameters: [{"$ref": "#/components/parameters/PrivacyChildId"}]
+    post:
+      tags: [Family]
+      operationId: withdrawChildPrivacyConsent
+      summary: Record withdrawal and revoke the current guardian link
+      security: [{sessionCookie: []}]
+      parameters: [{"$ref": "#/components/parameters/Csrf"}]
+      responses:
+        "200":
+          description: Withdrawal recorded
+        "409":
+          description: Recent reauthentication required
+  "/family/children/{child}/privacy/export":
+    parameters: [{"$ref": "#/components/parameters/PrivacyChildId"}]
+    post:
+      tags: [Family]
+      operationId: exportChildLearningRecord
+      summary: Export the current child's learning record as JSON
+      description: "Returns approved family-facing data and the caller's consent history. The response uses Cache-Control no-store."
+      security: [{sessionCookie: []}]
+      parameters: [{"$ref": "#/components/parameters/Csrf"}]
+      responses:
+        "200":
+          description: Exported learning record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {"$ref": "#/components/schemas/ChildLearningExport"}
+        "409":
+          description: Recent reauthentication required
+  "/family/children/{child}/privacy/deletion-requests":
+    parameters: [{"$ref": "#/components/parameters/PrivacyChildId"}]
+    post:
+      tags: [Family]
+      operationId: requestChildDataDeletion
+      summary: Submit or return the guardian's pending deletion request
+      security: [{sessionCookie: []}]
+      parameters: [{"$ref": "#/components/parameters/Csrf"}]
+      responses:
+        "200":
+          description: Request submitted for teacher review
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {"$ref": "#/components/schemas/ChildDeletionRequest"}
+  "/students/{child}/privacy/deletion-requests":
+    parameters: [{"$ref": "#/components/parameters/PrivacyChildId"}]
+    get:
+      tags: [Students]
+      operationId: listChildDeletionRequests
+      summary: List deletion requests for a profile owned by this teacher
+      security: [{sessionCookie: []}]
+      responses:
+        "200":
+          description: Requests for the owned profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: {"$ref": "#/components/schemas/ChildDeletionRequest"}
+  "/students/{child}/privacy/deletion-requests/{id}/resolution":
+    parameters:
+      - {"$ref": "#/components/parameters/PrivacyChildId"}
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      tags: [Students]
+      operationId: resolveChildDeletionRequest
+      summary: Record the teacher's resolution and response to the guardian
+      security: [{sessionCookie: []}]
+      parameters: [{"$ref": "#/components/parameters/Csrf"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution, response]
+              properties:
+                resolution: {type: string, enum: [COMPLETED, DECLINED]}
+                response: {type: string, minLength: 1, maxLength: 1000}
+      responses:
+        "200":
+          description: Resolution recorded
+        "409":
+          description: Request has already been resolved or is unavailable
   "/family/children":
     get:
       tags:
@@ -7347,7 +7779,7 @@ paths:
         - "Submissions"
       operationId: "uploadSubmissionFile"
       summary: "Upload a private product file"
-      description: "Verified PARENT author of the editable current-cycle draft. Server derives teacher storage, child/item context and purpose; caller cannot choose a connection or download policy. Quota includes teacher and family files. MIME/content, allowed response types and per-type size limits are checked. Upload is separate from saving attachment references; a failure preserves the existing draft."
+      description: "Verified PARENT author of the editable current-cycle draft. The server uses the teacher's default storage and derives child/item context and purpose. The quota covers teacher and family files in both stores. Audio includes M4A; browser WebM recordings are converted to M4A. QuickTime MOV videos are converted to H.264 MP4. MIME/content, response type and size limits apply. Upload is separate from saving attachment references; a failure preserves the existing draft."
       security:
         -
           sessionCookie: []
@@ -15765,7 +16197,7 @@ paths:
                 type: "string"
                 format: "binary"
         "304":
-          description: "Unchanged ETag, returned only after the same current authorization checks. Responses use private, no-store."
+          description: "Unchanged ETag after current authorization checks. Responses use private, no-cache."
         "400":
           description: "Invalid game configuration or move."
           content:
@@ -15866,7 +16298,7 @@ paths:
                 type: "string"
                 format: "binary"
         "304":
-          description: "Unchanged ETag, returned only after the same current authorization checks. Responses use private, no-store."
+          description: "Unchanged ETag after current authorization checks. Responses use private, no-cache."
         "400":
           description: "Invalid game configuration or move."
           content:
@@ -15905,8 +16337,13 @@ components:
       type: "apiKey"
       in: "cookie"
       name: "JSESSIONID"
-      description: "HttpOnly session cookie; Secure in production and SameSite=Lax. In-memory sessions expire after 30 minutes of inactivity and on server restart. Account role, status, password change time and credential version are checked against the database on subsequent requests. Password resets, linking/unlinking methods and adding a password invalidate older credential snapshots."
+      description: "HttpOnly session cookie with SameSite=Lax and Secure in production. Sessions are stored in PostgreSQL. Standard sessions expire after 30 minutes of inactivity. Opted-in parent sessions have a fixed lifetime of 30 days by default. Account role, status, password change time and credential version are checked on subsequent requests."
   parameters:
+    PrivacyChildId:
+      name: child
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     Id:
       name: "id"
       in: "path"
@@ -15979,6 +16416,9 @@ components:
             - "GOOGLE_DRIVE"
         displayName:
           type: "string"
+        accountEmail:
+          type: ["string", "null"]
+          description: "Email reported by Google for this Drive connection when available."
         status:
           type: "string"
         isDefault:
@@ -15996,6 +16436,27 @@ components:
           type: "array"
           items:
             "$ref": "#/components/schemas/StorageConnection"
+    DriveStorageSettingsResponse:
+      type: "object"
+      required: ["data"]
+      properties:
+        data:
+          type: "object"
+          required: ["enabled"]
+          properties:
+            enabled:
+              type: "boolean"
+    DriveAuthorizationResponse:
+      type: "object"
+      required: ["data"]
+      properties:
+        data:
+          type: "object"
+          required: ["authorizationUrl"]
+          properties:
+            authorizationUrl:
+              type: "string"
+              format: "uri"
     MediaFile:
       type: "object"
       required:
@@ -17045,6 +17506,10 @@ components:
           minLength: 1
           maxLength: 128
           writeOnly: true
+        rememberMe:
+          type: "boolean"
+          default: false
+          description: "Persist the browser cookie and extend the session for a parent account."
     SetupInput:
       type: "object"
       required:
@@ -17652,6 +18117,7 @@ components:
       type: "object"
       required:
         - "token"
+        - "consent"
       properties:
         token:
           type: "string"
@@ -17663,6 +18129,86 @@ components:
             - "string"
             - "null"
           maxLength: 50
+        consent: {"$ref": "#/components/schemas/ChildPrivacyConsentInput"}
+    ParentNotificationPreferencesResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [emailEnabled, emailAvailable]
+          properties:
+            emailEnabled: {type: boolean}
+            emailAvailable: {type: boolean}
+    ChildPrivacyConsentInput:
+      type: object
+      required: [noticeVersion, representativeConsented]
+      properties:
+        noticeVersion: {type: string, maxLength: 32}
+        representativeConsented: {type: boolean, const: true}
+        birthDate: {type: [string, 'null'], format: date}
+        childConfirmed: {type: boolean, default: false}
+        photosAllowed: {type: boolean, default: false}
+        videosAllowed: {type: boolean, default: false}
+    ChildPrivacyNotice:
+      type: object
+      required: [version, teacherName, teacherEmail, childConsentRequired]
+      properties:
+        version: {type: string}
+        teacherName: {type: string}
+        teacherEmail: {type: string, format: email}
+        childConsentRequired:
+          type: [boolean, 'null']
+          description: Null until the child's birth date is recorded
+    ChildPrivacyConsent:
+      type: object
+      required: [version, decision, photosAllowed, videosAllowed, at]
+      properties:
+        version: {type: string}
+        decision: {type: string, enum: [ACCEPTED, WITHDRAWN]}
+        photosAllowed: {type: boolean}
+        videosAllowed: {type: boolean}
+        at: {type: string, format: date-time}
+    ChildDeletionRequest:
+      type: object
+      required: [id, requestedAt]
+      properties:
+        id: {type: string, format: uuid}
+        requestedAt: {type: string, format: date-time}
+        resolution: {type: [string, 'null'], enum: [COMPLETED, DECLINED, null]}
+        response: {type: [string, 'null'], maxLength: 1000}
+    ChildPrivacyStatusResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [notice, deletionRequests]
+          properties:
+            notice: {"$ref": "#/components/schemas/ChildPrivacyNotice"}
+            consent:
+              anyOf:
+                - {"$ref": "#/components/schemas/ChildPrivacyConsent"}
+                - {type: 'null'}
+            deletionRequests:
+              type: array
+              items: {"$ref": "#/components/schemas/ChildDeletionRequest"}
+    ChildLearningExport:
+      type: object
+      required: [exportedAt, childId, fullName, classes, attendance, learningProgress, submissions, sharedNotes, completedGames, consentHistory]
+      properties:
+        exportedAt: {type: string, format: date-time}
+        childId: {type: string, format: uuid}
+        fullName: {type: string}
+        preferredName: {type: [string, 'null']}
+        birthDate: {type: [string, 'null'], format: date}
+        classes: {type: array, items: {type: object}}
+        attendance: {type: array, items: {type: object}}
+        learningProgress: {type: array, items: {type: object}}
+        submissions: {type: array, items: {type: object}}
+        sharedNotes: {type: array, items: {type: object}}
+        completedGames: {type: array, items: {type: object}}
+        consentHistory: {type: array, items: {type: object}}
     AcceptedInvitationResponse:
       type: "object"
       required:
@@ -17875,6 +18421,10 @@ components:
         displayName:
           type: "string"
           maxLength: 100
+        rememberMe:
+          type: "boolean"
+          default: false
+          description: "Persist the browser cookie and extend the session when LOGIN succeeds for a parent account."
       description: "REGISTER needs a valid pending invitation. LINK and REAUTHENTICATE need an active account; LINK consumes explicit recent authentication. Account role and user ID are never accepted from this body."
     GoogleStartResponse:
       type: "object"
@@ -24540,6 +25090,12 @@ components:
           format: "uuid"
         studentName:
           type: "string"
+        accessStatus:
+          type: "string"
+          enum:
+            - "ACTIVE"
+            - "PAUSED"
+            - "REVOKED"
         revokedAt:
           type:
             - "string"
@@ -24567,6 +25123,7 @@ components:
       required:
         - "studentId"
         - "studentName"
+        - "accessStatus"
         - "revokedAt"
         - "revokeReason"
         - "attempts"

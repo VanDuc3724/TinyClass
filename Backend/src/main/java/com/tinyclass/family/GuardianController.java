@@ -1,6 +1,7 @@
 package com.tinyclass.family;
 
 import com.tinyclass.auth.*;
+import com.tinyclass.auth.AuthAttemptLimiter.Operation;
 import com.tinyclass.classes.ClassDtos.VersionInput;
 import com.tinyclass.common.api.*;
 import com.tinyclass.common.web.RequestIdFilter;
@@ -22,7 +23,8 @@ public class GuardianController {
     @PostMapping("/students/{id}/guardian-invitations") @ResponseStatus(HttpStatus.CREATED)
     ApiResponse<CreatedInvitation> invite(@AuthenticationPrincipal UserPrincipal user, @PathVariable UUID id,
             @Valid @RequestBody InviteInput input, HttpServletRequest request) {
-        limiter.check(request.getRemoteAddr()); return ApiResponse.of(service.invite(user.id(), id, input, trace(request)));
+        limiter.check(Operation.INVITATION_SEND, request.getRemoteAddr(), user.id().toString(), input.email());
+        return ApiResponse.of(service.invite(user.id(), id, input, trace(request)));
     }
     @GetMapping("/students/{id}/guardian-invitations")
     PageResponse<InvitationView> invitations(@AuthenticationPrincipal UserPrincipal user, @PathVariable UUID id,
@@ -46,12 +48,20 @@ public class GuardianController {
     }
     @PostMapping("/auth/invitations/preview")
     ApiResponse<InvitationPreview> preview(@Valid @RequestBody TokenInput input, HttpServletRequest request) {
-        limiter.check(request.getRemoteAddr()); return ApiResponse.of(service.preview(input.token()));
+        limiter.check(Operation.INVITATION_PREVIEW, request.getRemoteAddr(), input.token());
+        return ApiResponse.of(service.preview(input.token()));
     }
     @PostMapping("/guardian-invitations/accept")
     ApiResponse<AcceptedView> accept(@AuthenticationPrincipal UserPrincipal user,
             @Valid @RequestBody AcceptInput input, HttpServletRequest request) {
-        limiter.check(request.getRemoteAddr()); return ApiResponse.of(service.accept(user.id(), input, trace(request)));
+        limiter.check(Operation.INVITATION_ACCEPT, request.getRemoteAddr(), user.id().toString(), input.token());
+        return ApiResponse.of(service.accept(user.id(), input, trace(request)));
+    }
+    @PostMapping("/family/invitations/privacy-notice")
+    ApiResponse<ChildPrivacyService.Notice> invitationNotice(@AuthenticationPrincipal UserPrincipal user,
+            @Valid @RequestBody TokenInput input, HttpServletRequest request) {
+        limiter.check(Operation.INVITATION_PREVIEW, request.getRemoteAddr(), user.id().toString(), input.token());
+        return ApiResponse.of(service.invitationNotice(user.id(), input.token()));
     }
     @GetMapping("/family/children")
     PageResponse<ChildView> children(@AuthenticationPrincipal UserPrincipal user,

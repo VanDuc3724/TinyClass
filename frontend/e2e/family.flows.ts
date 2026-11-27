@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { acceptWithConsent } from "./privacy-fixtures";
+import { testMailLink } from "./mail-fixtures";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 export function registerFamilyFlows(
@@ -30,23 +32,6 @@ export function registerFamilyFlows(
       headers: { [csrf.headerName]: csrf.token },
       data,
     });
-  }
-  async function mailLink(request: APIRequestContext, path: string) {
-    let result = "";
-    await expect
-      .poll(async () => {
-        const response = await request.get(
-          `http://127.0.0.1:18026/view/latest.txt?query=${encodeURIComponent(`to:${parentEmail}`)}`,
-        );
-        const text = response.ok() ? await response.text() : "";
-        result =
-          text.match(
-            new RegExp(`http://127\\.0\\.0\\.1:5174/${path}#[^\\s]+`),
-          )?.[0] || "";
-        return !!result;
-      })
-      .toBe(true);
-    return result;
   }
 
   test("mời phụ huynh, đăng ký, xác minh qua SMTP và chỉ xem đúng hồ sơ con", async ({
@@ -84,7 +69,7 @@ export function registerFamilyFlows(
       expect(
         (await parent.request.get("/api/v1/family/children")).status(),
       ).toBe(403);
-      await parent.goto(await mailLink(parent.request, "verify-email"));
+      await parent.goto(await testMailLink(parent.request, parentEmail, "verify-email"));
       await parent
         .getByRole("button", { name: "Xác minh email", exact: true })
         .click();
@@ -93,9 +78,7 @@ export function registerFamilyFlows(
       ).toBeVisible();
       await parent.getByRole("link", { name: "Tiếp tục lời mời" }).click();
       await parent.getByLabel("Mối quan hệ với bé").fill("Mẹ");
-      await parent
-        .getByRole("button", { name: "Nhận lời mời", exact: true })
-        .click();
+      await acceptWithConsent(parent);
       await expect(
         parent.getByRole("heading", { name: childName, exact: true }),
       ).toBeVisible();
@@ -152,9 +135,7 @@ export function registerFamilyFlows(
       const parent = await parentContext.newPage();
       await login(parent, parentEmail, parentPassword, "/family");
       await parent.goto(invitationUrl);
-      await parent
-        .getByRole("button", { name: "Nhận lời mời", exact: true })
-        .click();
+      await acceptWithConsent(parent);
       await expect(
         parent.getByRole("heading", { name: secondChildName, exact: true }),
       ).toBeVisible();
@@ -221,7 +202,7 @@ export function registerFamilyFlows(
       await expect(page.getByRole("status")).toContainText(
         "Nếu email có tài khoản",
       );
-      await page.goto(await mailLink(page.request, "reset-password"));
+      await page.goto(await testMailLink(page.request, parentEmail, "reset-password"));
       const newPassword = "E2e-updated-parent-password-2026";
       await page.getByLabel("Mật khẩu mới", { exact: true }).fill(newPassword);
       await page.getByLabel("Nhập lại mật khẩu mới").fill(newPassword);

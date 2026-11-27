@@ -5,7 +5,6 @@ import com.tinyclass.common.api.*;
 import com.tinyclass.common.audit.*;
 import com.tinyclass.common.persistence.Timestamps;
 import com.tinyclass.storage.FileDtos.*;
-import org.apache.tika.Tika;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,55 +17,65 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.*;
-import java.text.Normalizer;
 import java.time.Duration;
 import java.util.*;
 
 @Service
 public class FileService {
-    private record Kind(long limit, Set<String> extensions) {}
     private static final Logger log=LoggerFactory.getLogger(FileService.class);
-    private static final long MB=1024L*1024;
     private static final Duration UPLOAD_IDLE_LIMIT=Duration.ofHours(1);
-    private static final Map<String,Kind> TYPES=Map.ofEntries(
-            Map.entry("image/png",new Kind(10*MB,Set.of("png"))), Map.entry("image/jpeg",new Kind(10*MB,Set.of("jpg","jpeg"))),
-            Map.entry("image/gif",new Kind(10*MB,Set.of("gif"))), Map.entry("image/webp",new Kind(10*MB,Set.of("webp"))),
-            Map.entry("application/pdf",new Kind(50*MB,Set.of("pdf"))), Map.entry("video/mp4",new Kind(200*MB,Set.of("mp4"))),
-            Map.entry("video/webm",new Kind(200*MB,Set.of("webm"))), Map.entry("audio/mpeg",new Kind(20*MB,Set.of("mp3"))),
-            Map.entry("audio/ogg",new Kind(20*MB,Set.of("ogg"))), Map.entry("audio/vnd.wave",new Kind(20*MB,Set.of("wav"))));
     private final StoredFileRepository files;
     private final StorageConnectionRepository connections;
     private final UserAccountRepository users;
     private final AuditEventRepository audit;
-    private final DatabaseStorageAdapter storage;
+    private final DatabaseStorageAdapter local;
+    private final StorageAdapters adapters;
+    private final DriveSettings drive;
     private final TransactionTemplate tx;
     private final long quota;
-    private final Tika tika=new Tika();
+    private final UploadMedia media;
     public FileService(StoredFileRepository files, StorageConnectionRepository connections, UserAccountRepository users,
-            AuditEventRepository audit, DatabaseStorageAdapter storage, PlatformTransactionManager transactions,
-            @Value("${tinyclass.storage.quota-bytes}") long quota) {
-        this.files=files; this.connections=connections; this.users=users; this.audit=audit; this.storage=storage;
-        this.tx=new TransactionTemplate(transactions); this.quota=quota;
+            AuditEventRepository audit, DatabaseStorageAdapter local, PlatformTransactionManager transactions,
+            @Value("${tinyclass.storage.quota-bytes}") long quota, UploadMedia media, StorageAdapters adapters, DriveSettings drive) {
+        this.files=files; this.connections=connections; this.users=users; this.audit=audit; this.local=local;
+        this.adapters=adapters; this.drive=drive;
+        this.tx=new TransactionTemplate(transactions); this.quota=quota; this.media=media;
         if(quota<=0) throw new IllegalStateException("Storage quota must be positive");
     }
     public List<ConnectionView> connections(UUID actor) {
         return tx.execute(status->{
-            var connection=ensureLocal(actor);
-            discardStaleUploads(connection.getId());
-            return connections.findByTeacherId(actor).stream()
-                .map(c->new ConnectionView(c.getId(),c.getProvider(),c.getDisplayName(),c.getStatus(),c.isDefaultStorage(),files.used(actor),quota)).toList(); });
+            ensureLocal(actor);
+            var available=connections.findByTeacherId(actor);
+            available.forEach(this::discardStaleUploads);
+            long used=files.used(actor);
+            return available.stream().sorted(Comparator.comparing(StorageConnection::isDefaultStorage).reversed())
+                .map(c->new ConnectionView(c.getId(),c.getProvider(),c.getDisplayName(),c.getAccountEmail(),status(c),c.isDefaultStorage(),used,quota)).toList(); });
     }
     private StorageConnection ensureLocal(UUID actor) {
         users.lockById(actor).orElseThrow(FileService::missing);
-        return connections.findByTeacherIdAndProvider(actor,"LOCAL").orElseGet(()->connections.saveAndFlush(new StorageConnection(actor)));
+        return connections.findByTeacherIdAndProvider(actor,"LOCAL").orElseGet(()->connections.saveAndFlush(
+                new StorageConnection(actor,connections.findByTeacherIdAndDefaultStorageTrue(actor).isEmpty())));
     }
-    private void discardStaleUploads(UUID connection) {
+    private void discardStaleUploads(StorageConnection connection) {
         // Recover reservations left behind when the process stops during an upload.
-        for(var file:files.lockStaleUploads(connection,Timestamps.now().minus(UPLOAD_IDLE_LIMIT))) failUpload(file);
+        for(var file:files.lockStaleUploads(connection.getId(),Timestamps.now().minus(UPLOAD_IDLE_LIMIT))) failUpload(file,connection.getProvider());
     }
-    private void failUpload(StoredFile file) {
-        storage.deleteChunks(file.getId());
+    private void failUpload(StoredFile file,String provider) {
+        if("LOCAL".equals(provider)) local.deleteChunks(file.getId());
         file.failed();
+    }
+
+    private String status(StorageConnection connection) {
+        return "GOOGLE_DRIVE".equals(connection.getProvider()) && !drive.enabled ? "DISCONNECTED" : connection.getStatus();
+    }
+
+    private StorageAdapter availableStorage(StorageConnection connection) {
+        if(!"CONNECTED".equals(status(connection))) {
+            if("GOOGLE_DRIVE".equals(connection.getProvider()) && drive.enabled) throw problem(HttpStatus.SERVICE_UNAVAILABLE,
+                    "DRIVE_RECONNECT_REQUIRED","Kho Google Drive của cô đang mất kết nối. Giữ nội dung nháp và thử lại sau khi cô kết nối lại.");
+            throw unavailable();
+        }
+        return adapters.require(connection.getProvider());
     }
     public PageResponse<FileView> list(UUID actor,String q,String purpose,String mediaType,String status,int page,int size) {
         if(page<0||size<1||size>100) throw problem(HttpStatus.BAD_REQUEST,"INVALID_PAGINATION","Phân trang chưa hợp lệ.");
@@ -99,47 +108,32 @@ public class FileService {
     }
     private FileView uploadTo(UUID actor,UUID teacher,MultipartFile part,UUID connectionId,String purpose,boolean allowed,
             UUID child,UUID item,Set<String> responses,String trace) {
-        if(part.isEmpty()) throw problem(HttpStatus.BAD_REQUEST,"EMPTY_FILE","Chọn tệp có nội dung.");
-        String name=Normalizer.normalize(Objects.toString(part.getOriginalFilename(),""),Normalizer.Form.NFC).strip();
-        if(name.isBlank()||name.length()>255||name.chars().anyMatch(c->Character.isISOControl(c))||name.contains("/")||name.contains("\\"))
-            throw problem(HttpStatus.BAD_REQUEST,"INVALID_FILE_NAME","Tên tệp chưa hợp lệ; không chứa đường dẫn hoặc ký tự điều khiển.");
-        String extension=name.contains(".")?name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT):"";
-        String mime;
-        try(var input=new BufferedInputStream(part.getInputStream())) {
-            mime=normalizeMime(tika.detect(input));
-            // Core detectors can identify only the Matroska container. Verify its EBML DocType before treating it as WebM.
-            if("webm".equals(extension)) {
-                try(var header=part.getInputStream()) { if(webmHeader(header.readNBytes(4096))) mime="video/webm"; }
-            }
+        try(var prepared=media.prepare(part,purpose,responses)) {
+            return store(actor,teacher,prepared,connectionId,purpose,allowed,child,item,trace);
         }
-        catch(IOException failure) { throw unavailable(); }
-        Kind kind=TYPES.get(mime);
-        String claimed=normalizeMime(Objects.toString(part.getContentType(),"application/octet-stream").split(";")[0]);
-        if(kind==null||!kind.extensions().contains(extension)||(!"application/octet-stream".equals(claimed)&&!mime.equals(claimed)))
-            throw problem(HttpStatus.BAD_REQUEST,"UNSUPPORTED_FILE_TYPE","Định dạng/nội dung tệp không khớp. Dùng ảnh, PDF, MP3/WAV/OGG, MP4 hoặc WebM.");
-        long expectedSize=part.getSize();
-        if(expectedSize>kind.limit()) throw problem(HttpStatus.CONTENT_TOO_LARGE,"FILE_TOO_LARGE","Tệp vượt quá giới hạn cho định dạng này.");
-        if("PROFILE_ASSET".equals(purpose)&&!mime.startsWith("image/")) throw problem(HttpStatus.BAD_REQUEST,"INVALID_PROFILE_FILE","Ảnh hồ sơ phải là tệp ảnh.");
-        if("SUBMISSION_ASSET".equals(purpose)&&!responses.contains(responseType(mime)))
-            throw problem(HttpStatus.BAD_REQUEST,"RESPONSE_TYPE_NOT_ALLOWED","Loại tệp này không nằm trong yêu cầu của bài. Chọn ảnh, âm thanh hoặc video cô cho phép.");
-        final String detected=mime;
-        StoredFile reserved=tx.execute(status->{
-            var defaultConnection=ensureLocal(teacher); // Teacher lock also serializes family quota reservations.
-            var connection=connectionId==null?defaultConnection:connections.findByIdAndTeacherId(connectionId,teacher).orElseThrow(FileService::missing);
-            if(!"CONNECTED".equals(connection.getStatus())||!"LOCAL".equals(connection.getProvider())) throw unavailable();
-            discardStaleUploads(connection.getId());
+    }
+    private FileView store(UUID actor,UUID teacher,UploadMedia.Prepared prepared,UUID connectionId,String purpose,boolean allowed,
+            UUID child,UUID item,String trace) {
+        long expectedSize=prepared.size();
+        UploadReservation reservation=tx.execute(status->{
+            var localConnection=ensureLocal(teacher); // Teacher lock also serializes family quota reservations.
+            var connection=connectionId==null?connections.findByTeacherIdAndDefaultStorageTrue(teacher).orElse(localConnection)
+                    :connections.findByIdAndTeacherId(connectionId,teacher).orElseThrow(FileService::missing);
+            var storage=availableStorage(connection);
+            connections.findByTeacherId(teacher).forEach(this::discardStaleUploads);
             if(files.used(teacher)+expectedSize>quota) return null;
             var reservedFile=new StoredFile(actor,connection.getId(),purpose,allowed,
-                    teacher+"/"+UUID.randomUUID()+"."+extension,name,detected,expectedSize);
+                    teacher+"/"+UUID.randomUUID()+"."+prepared.extension(),prepared.name(),prepared.mime(),expectedSize);
             if(child!=null) reservedFile.submissionContext(child,item);
-            return files.saveAndFlush(reservedFile);
+            return new UploadReservation(files.saveAndFlush(reservedFile),storage);
         });
-        if(reserved==null) throw problem(HttpStatus.CONFLICT,"STORAGE_QUOTA_EXCEEDED","Kho đã hết dung lượng cho phép.");
+        if(reservation==null) throw problem(HttpStatus.CONFLICT,"STORAGE_QUOTA_EXCEEDED","Kho đã hết dung lượng cho phép.");
+        var reserved=reservation.file();
         try {
             StorageAdapter.Written written;
             // UPLOADING keeps committed chunks private until the full stream has been verified.
-            try(var input=part.getInputStream()) {
-                written=storage.writeUpload(reserved,input,kind.limit());
+            try(var input=prepared.open()) {
+                written=reservation.storage().writeUpload(reserved,input,prepared.limit());
             }
             if(written.size()!=expectedSize) throw new IllegalStateException("Upload size changed");
             return tx.execute(status->{
@@ -152,7 +146,7 @@ public class FileService {
         } catch(IOException | RuntimeException failure) {
             try {
                 tx.executeWithoutResult(status->files.lockOwned(reserved.getId(),actor)
-                        .filter(file->"UPLOADING".equals(file.getStatus())).ifPresent(this::failUpload));
+                        .filter(file->"UPLOADING".equals(file.getStatus())).ifPresent(file->failUpload(file,reservation.storage().provider())));
             } catch(RuntimeException cleanup) {
                 log.warn("Could not clean up failed upload {}",reserved.getId(),cleanup);
             }
@@ -160,6 +154,7 @@ public class FileService {
             throw unavailable();
         }
     }
+    private record UploadReservation(StoredFile file, StorageAdapter storage) {}
     public FileView policy(UUID actor,UUID id,PolicyInput input,String trace) {
         return tx.execute(status->{
             var file=files.lockOwned(id,actor).orElseThrow(FileService::missing);
@@ -176,11 +171,13 @@ public class FileService {
     public Content content(StoredFile file) {
         if(!"READY".equals(file.getStatus())) throw missing();
         var connection=connections.findById(file.getStorageConnectionId()).orElseThrow(FileService::missing);
-        if(!"CONNECTED".equals(connection.getStatus())||!"LOCAL".equals(connection.getProvider())) throw unavailable();
-        try { return new Content(storage.read(file),file.getMimeType(),file.getOriginalName(),file.getSizeBytes(),file.getChecksum()); }
+        try { return new Content(availableStorage(connection).read(file),file.getMimeType(),file.getOriginalName(),file.getSizeBytes(),file.getChecksum()); }
         catch(IOException failure) { throw unavailable(); }
     }
     public StoredFile owned(UUID actor,UUID id) { return files.findByIdAndUploadedBy(id,actor).filter(f->!"DELETED".equals(f.getStatus())).orElseThrow(FileService::missing); }
+    public StoredFile ownedForAssociation(UUID actor, UUID id) {
+        return files.shareOwned(id, actor).orElseThrow(FileService::missing);
+    }
     public StoredFile submissionAsset(UUID id,UUID child,UUID item) {
         return files.findById(id).filter(f->"SUBMISSION_ASSET".equals(f.getPurpose())&&"READY".equals(f.getStatus())
                 &&child.equals(f.getContextStudentId())&&item.equals(f.getContextAssignmentItemId())).orElseThrow(FileService::missing);
@@ -189,30 +186,6 @@ public class FileService {
         return mime.startsWith("image/")?"IMAGE":mime.startsWith("audio/")?"AUDIO":mime.startsWith("video/")?"VIDEO":"UNSUPPORTED";
     }
     private FileView view(StoredFile file) { return FileView.from(file,connections.findById(file.getStorageConnectionId()).orElseThrow(FileService::missing).getProvider()); }
-    private String normalizeMime(String mime) { return switch(mime.toLowerCase(Locale.ROOT)) { case "audio/wav","audio/x-wav","audio/wave"->"audio/vnd.wave"; case "application/ogg"->"audio/ogg"; default->mime.toLowerCase(Locale.ROOT); }; }
-    private boolean webmHeader(byte[] bytes) {
-        if(bytes.length<8||(bytes[0]&255)!=0x1a||(bytes[1]&255)!=0x45||(bytes[2]&255)!=0xdf||(bytes[3]&255)!=0xa3) return false;
-        int[] offset={4}; long length=ebmlNumber(bytes,offset,true);
-        if(length<0||length>bytes.length-offset[0]) return false;
-        int end=offset[0]+(int)length;
-        while(offset[0]<end) {
-            long identifier=ebmlNumber(bytes,offset,false),size=ebmlNumber(bytes,offset,true);
-            if(identifier<0||size<0||size>end-offset[0]) return false;
-            if(identifier==0x4282) return size==4&&bytes[offset[0]]=='w'&&bytes[offset[0]+1]=='e'&&bytes[offset[0]+2]=='b'&&bytes[offset[0]+3]=='m';
-            offset[0]+=(int)size;
-        }
-        return false;
-    }
-    private long ebmlNumber(byte[] bytes,int[] offset,boolean size) {
-        if(offset[0]>=bytes.length) return -1;
-        int first=bytes[offset[0]]&255,mask=0x80,length=1;
-        while(length<=8&&(first&mask)==0) { length++; mask>>=1; }
-        if(length>8||(!size&&length>4)||offset[0]+length>bytes.length) return -1;
-        long value=size?first&(mask-1):first;
-        for(int i=1;i<length;i++) value=(value<<8)|(bytes[offset[0]+i]&255);
-        offset[0]+=length;
-        return value;
-    }
     private static ApiException problem(HttpStatus status,String code,String message) { return new ApiException(status,code,message); }
     private static ApiException unavailable() { return problem(HttpStatus.SERVICE_UNAVAILABLE,"STORAGE_UNAVAILABLE","Tệp/kho tạm không khả dụng. Giữ nội dung nháp và thử lại sau."); }
     private static ApiException missing() { return problem(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","Không tìm thấy tệp."); }

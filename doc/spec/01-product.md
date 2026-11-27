@@ -1,6 +1,6 @@
 # TinyClass — Đặc tả sản phẩm và phạm vi
 
-Trạng thái: yêu cầu đã xác nhận kết hợp phạm vi phát hành đề xuất. Nguồn: [tổng quan mục 1–7](../01-mo-ta-he-thong.md#s01). Quyết định còn mở: [06-decisions.md](06-decisions.md).
+Phạm vi phát hành đầu đã được xác nhận ngày 18/11/2026. Theo dõi phần triển khai và nghiệm thu trong [sổ quyết định](06-decisions.md#release-01) và [checklist phát hành](../plan/03-validation-and-release.md).
 
 <a id="requirements"></a>
 ## 1. Mục tiêu và người dùng
@@ -27,20 +27,22 @@ Trẻ là hồ sơ học tập, không có một vai trò đăng nhập riêng t
 
 Một bài có thể dùng ở nhiều khóa/lớp. Quyền xem xuất phát từ lần giao và quan hệ với bé, không từ việc bài đã xuất bản trong kho.
 
-## 3. Phạm vi phát hành đầu đề xuất
+<a id="release-scope"></a>
+## 3. Phạm vi phát hành đầu
 
 | Nhóm | Kết quả tối thiểu | Tham chiếu yêu cầu gốc |
 |---|---|---|
-| Tài khoản | Email/mật khẩu, Google, lời mời, xác minh và khôi phục | FR-01, FR-04 |
+| Tài khoản | Email/mật khẩu và đăng nhập Google thật. Phụ huynh tham gia qua lời mời. Xác minh và khôi phục qua SMTP thật | FR-01, FR-04 |
 | Lớp và học sinh | CRUD, tham gia/rút lớp, liên kết gia đình | FR-02, FR-03 |
 | Học liệu | Chủ đề, bài, khóa; nháp/xuất bản/lưu trữ | FR-05 đến FR-08 |
-| Lưu tệp | Chọn máy chủ hoặc Drive cá nhân, xem/tải theo quyền giáo viên đặt | FR-07 |
+| Lưu tệp | Giáo viên chọn LOCAL hoặc Google Drive cá nhân. Hệ thống kiểm tra quyền xem và tải ở cả hai kho | FR-07, TC-010, TC-011 |
 | Học ở nhà | Giao nội dung, xem, xác nhận, gửi sản phẩm và nhận xét | FR-09 đến FR-12 |
-| Quản lý buổi dạy | Lịch, điểm danh; nhận xét riêng/chia sẻ theo task tiếp theo. Học bù tạm hoãn ngày 02/11/2026 | FR-13 đến FR-15 |
+| Quản lý buổi dạy | Lịch, điểm danh và nhận xét riêng hoặc chia sẻ | FR-13 đến FR-15 |
 | Khoản thu | Cấu hình cách tính/thu, lập phiếu, ghi tiền và số còn lại | FR-16 |
 | Trao đổi và tổng quan | Thông báo lớp, cập nhật trong ứng dụng, dashboard đúng vai trò | FR-17, FR-18 |
+| Góc chơi | Giáo viên soạn, thử và giao ba loại trò chơi. Gia đình chơi tiếp, xem kết quả và bộ sưu tập | TC-029 |
 
-Đây là đề xuất đủ chức năng ở mức cơ bản, phát triển từng phần theo plan. Phạm vi phát hành cuối cùng vẫn theo quyết định `Q-09`. Trò chơi, buổi học trực tuyến, thanh toán qua cổng, tự động nhắn qua dịch vụ ngoài, ví số buổi trả trước và chuyển tệp giữa kho thuộc hướng mở rộng.
+Học bù tiếp tục tạm hoãn. Buổi học trực tuyến, thanh toán qua cổng, tự động nhắn qua dịch vụ ngoài, ví số buổi trả trước và chuyển tệp giữa kho thuộc hướng mở rộng.
 
 ## 4. Các luồng phải chạy trọn vẹn
 
@@ -49,7 +51,7 @@ Một bài có thể dùng ở nhiều khóa/lớp. Quyền xem xuất phát t�
 3. Gia đình thực hiện → xác nhận hoặc gửi sản phẩm → giáo viên phản hồi → tiến độ thay đổi đúng quy tắc.
 4. Giáo viên lập lịch → chốt danh sách → điểm danh → hoàn thành buổi → xem lịch sử đúng bé, đúng buổi. Học bù chưa thuộc phạm vi hiện tại.
 5. Giáo viên đặt thỏa thuận → xem trước phí → phát hành phiếu → ghi thu → gia đình thấy đúng số còn lại.
-6. Bé rời lớp → ngừng bài/lịch/bảng tin theo quyền nguồn; giữ sản phẩm/phản hồi, nhận xét SHARED và học phí đúng bé khi guardian còn hiệu lực. Thu hồi guardian chặn cả lịch sử; thời hạn lưu/vận hành dữ liệu thật còn cần chốt.
+6. Bé rời lớp → ngừng truy cập bài, lịch và bảng tin theo quyền nguồn. Giữ lịch sử được phép theo thời hạn Q-08 và theo liên kết giám hộ hiện tại. Thu hồi liên kết chặn quyền xem cả lịch sử.
 
 ## 5. Màn hình và bản phác thảo bố cục
 
@@ -109,7 +111,8 @@ Góc học của bé tập trung một bài, nút xem/nghe lớn và phần hư�
 
 - Các luồng mục 4 chạy qua frontend, API và database, không chỉ dùng dữ liệu giả ở giao diện.
 - Gia đình không thấy dữ liệu của trẻ ngoài quan hệ được cấp; thay ID và đường dẫn tệp vẫn bị chặn.
-- Cả hai kho lưu và cả hai cách đăng nhập có kịch bản thành công/thất bại phù hợp.
+- Hai kho lưu, Google login và SMTP đạt kịch bản thành công và lỗi trên môi trường nghiệm thu. Luồng email/mật khẩu vẫn đi được từ lời mời tới xác minh và khôi phục.
+- Có kết quả tải thử theo quy mô ba tháng đầu và thử khôi phục cả database lẫn tệp. Quy trình lưu và xóa dữ liệu theo Q-08 đã được kiểm tra trước khi dùng hồ sơ thật.
 - Có bằng chứng kiểm thử cho tiến độ, thu hồi quyền, tính phí và chống gửi lặp.
 - Phạm vi đưa vào phát hành được đối chiếu từng nhóm, không coi bộ khung khởi tạo là sản phẩm đã hoàn thiện.
 

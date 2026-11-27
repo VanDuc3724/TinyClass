@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
+import { acceptWithConsent } from "./privacy-fixtures";
+import { testMailLink } from "./mail-fixtures";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 export function registerLearningFlows(
   teacherEmail: string,
@@ -39,73 +43,31 @@ export function registerLearningFlows(
 
   test("tải ảnh và video thật, xem trước và thay quyền tải trong kho riêng", async ({
     page,
+    browserName,
   }) => {
     test.setTimeout(90_000);
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    collectPageErrors(page, errors);
     await login(page);
     await page.getByRole("link", { name: "Kho tài liệu", exact: true }).click();
-    const videoBytes = await page.evaluate(async () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 480;
-      canvas.height = 270;
-      const context = canvas.getContext("2d")!;
-      context.fillStyle = "#e7eedc";
-      context.fillRect(0, 0, 480, 270);
-      context.fillStyle = "#285b4e";
-      context.font = "28px sans-serif";
-      context.fillText("TinyClass · Video demo", 65, 100);
-      ["#dc8263", "#eac565", "#729a84"].forEach((color, index) => {
-        context.fillStyle = color;
-        context.beginPath();
-        context.arc(140 + index * 100, 175, 28, 0, Math.PI * 2);
-        context.fill();
-      });
-      const stream = canvas.captureStream(6),
-        chunks: Blob[] = [],
-        recorder = new MediaRecorder(stream, {
-          mimeType: "video/webm;codecs=vp8",
-        });
-      const done = new Promise<Blob>((resolve) => {
-        recorder.ondataavailable = (event) => {
-          if (event.data.size) chunks.push(event.data);
-        };
-        recorder.onstop = () =>
-          resolve(new Blob(chunks, { type: "video/webm" }));
-      });
-      recorder.start();
-      let frame = 0;
-      const animation = setInterval(() => {
-        context.fillStyle = "#e7eedc";
-        context.fillRect(20, 230, 440, 12);
-        context.fillStyle = "#729a84";
-        context.fillRect(20, 230, ++frame * 30, 6);
-      }, 100);
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      clearInterval(animation);
-      recorder.stop();
-      const blob = await done;
-      stream.getTracks().forEach((track) => track.stop());
-      return Array.from(new Uint8Array(await blob.arrayBuffer()));
-    });
     await page
       .getByRole("button", { name: "Tải tệp lên", exact: true })
       .click();
     await page.getByLabel("Tệp tài liệu").setInputFiles({
-      name: "Ba màu sắc.webm",
-      mimeType: "video/webm",
-      buffer: Buffer.from(videoBytes),
+      name: "Ba màu sắc.mp4",
+      mimeType: "video/mp4",
+      buffer: readFileSync("e2e/fixtures/colors.mp4"),
     });
     await page
       .getByRole("button", { name: "Lưu tài liệu", exact: true })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Ba màu sắc.webm" }),
+      page.getByRole("heading", { name: "Ba màu sắc.mp4" }),
     ).toBeVisible();
     const files = (await (await page.request.get("/api/v1/files")).json()).data;
     videoFile = files.find(
       (file: { originalName: string }) =>
-        file.originalName === "Ba màu sắc.webm",
+        file.originalName === "Ba màu sắc.mp4",
     ).id;
     await page
       .getByRole("button", { name: "Tải tệp lên", exact: true })
@@ -136,15 +98,14 @@ export function registerLearningFlows(
     });
     await page
       .getByRole("button")
-      .filter({ has: page.getByRole("heading", { name: "Ba màu sắc.webm" }) })
+      .filter({ has: page.getByRole("heading", { name: "Ba màu sắc.mp4" }) })
       .click();
-    await expect
-      .poll(() =>
-        page
-          .locator("dialog video")
-          .evaluate((video: HTMLVideoElement) => video.readyState),
-      )
-      .toBeGreaterThanOrEqual(1);
+    const preview = page.locator("dialog video");
+    await expect(preview).toHaveAttribute("src", new RegExp(`/files/${videoFile}/content$`));
+    // The Windows Playwright WebKit port cannot decode this fixture even from a data URL.
+    if (browserName !== "webkit" || process.platform !== "win32") {
+      await expect.poll(() => preview.evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThanOrEqual(1);
+    }
     await page
       .getByRole("button", { name: "Cho phép gia đình tải", exact: true })
       .click();
@@ -165,10 +126,11 @@ export function registerLearningFlows(
   test("soạn bài, sắp khóa, giao lớp rồi gia đình xem video và xác nhận tiến độ", async ({
     page,
     browser,
+    browserName,
   }) => {
     test.setTimeout(120_000);
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    collectPageErrors(page, errors);
     await login(page);
     await page.goto("/teacher/library?tab=topics");
     await page.getByRole("button", { name: "Thêm chủ đề" }).click();
@@ -274,7 +236,7 @@ export function registerLearningFlows(
     const context = await browser.newContext();
     try {
       const parent = await context.newPage();
-      parent.on("pageerror", (error) => errors.push(error.message));
+      collectPageErrors(parent, errors);
       await parent.goto((await invitation.json()).data.inviteUrl);
       await parent
         .getByLabel("Họ và tên phụ huynh")
@@ -287,21 +249,12 @@ export function registerLearningFlows(
       await expect(
         parent.getByRole("heading", { name: "Xác minh email để tiếp tục" }),
       ).toBeVisible();
-      const mail = await parent.request.get(
-        `http://127.0.0.1:18026/view/latest.txt?query=${encodeURIComponent(`to:${parentEmail}`)}`,
-      );
-      const verify = (await mail.text()).match(
-        /http:\/\/127\.0\.0\.1:5174\/verify-email#[^\s]+/,
-      )?.[0];
-      expect(verify).toBeTruthy();
-      await parent.goto(verify!);
+      await parent.goto(await testMailLink(parent.request, parentEmail, "verify-email"));
       await parent
         .getByRole("button", { name: "Xác minh email", exact: true })
         .click();
       await parent.getByRole("link", { name: "Tiếp tục lời mời" }).click();
-      await parent
-        .getByRole("button", { name: "Nhận lời mời", exact: true })
-        .click();
+      await acceptWithConsent(parent);
       await parent
         .getByRole("main")
         .getByRole("link", { name: "Bài của con", exact: true })
@@ -318,33 +271,24 @@ export function registerLearningFlows(
       await expect(
         parent.getByRole("heading", { name: lessonName, exact: true }),
       ).toBeVisible();
-      await parent
-        .locator("video")
-        .evaluate(async (video: HTMLVideoElement) => {
-          await video.play();
-        });
-      await expect
-        .poll(() =>
-          parent
-            .locator("video")
-            .evaluate((video: HTMLVideoElement) => video.currentTime),
-        )
-        .toBeGreaterThan(0.2);
-      await parent
-        .locator("video")
-        .evaluate((video: HTMLVideoElement) => video.pause());
-      await expect
-        .poll(() =>
-          parent
-            .locator("video")
-            .evaluate((video: HTMLVideoElement) => video.readyState),
-        )
-        .toBeGreaterThanOrEqual(1);
+      const player = parent.locator("video");
+      await expect(player).toHaveAttribute("src", new RegExp(`/files/${videoFile}/content$`));
+      if (browserName === "webkit" && process.platform === "win32") {
+        const url = (await player.getAttribute("src"))!;
+        const range = await parent.request.get(url, { headers: { Range: "bytes=0-20" } });
+        expect(range.status()).toBe(206);
+        expect((await range.body()).length).toBe(21);
+      } else {
+        await player.evaluate((video: HTMLVideoElement) => video.play());
+        await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0.2);
+        await player.evaluate((video: HTMLVideoElement) => video.pause());
+        await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThanOrEqual(1);
+      }
       await expect(
         parent.getByRole("button", { name: "Xác nhận đã hoàn thành" }),
       ).toBeDisabled();
       await expect(
-        parent.getByRole("link", { name: "Ba màu sắc.webm", exact: true }),
+        parent.getByRole("link", { name: "Ba màu sắc.mp4", exact: true }),
       ).toBeVisible();
       await parent.screenshot({
         path: "test-results/family-learning-desktop.png",
@@ -385,13 +329,17 @@ export function registerLearningFlows(
       ).toBeVisible();
 
       await parent.goto(`/family/children/${childId}/learning/items/${itemId}?kid=1`);
-      const play = parent.getByRole("button", { name: "Xem video", exact: true });
+      const video = parent.getByRole("region", { name: "Nội dung bài học" }).locator("video");
+      const decode = browserName !== "webkit" || process.platform !== "win32";
+      const play = parent.getByRole("button", { name: decode ? "Xem video" : /^(Xem video|Phát lại)$/, exact: true });
       await expect(play).toBeVisible();
       expect((await play.boundingBox())!.height).toBeGreaterThanOrEqual(56);
-      const video = parent.getByRole("region", { name: "Nội dung bài học" }).locator("video");
+      await expect(video).toHaveAttribute("src", new RegExp(`/files/${videoFile}/content$`));
       expect(await video.evaluate((el: HTMLVideoElement) => el.paused && el.currentTime === 0)).toBe(true);
-      await play.click();
-      await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0.2);
+      if (decode) {
+        await play.click();
+        await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0.2);
+      }
       expect(errors).toEqual([]);
     } finally {
       await context.close();

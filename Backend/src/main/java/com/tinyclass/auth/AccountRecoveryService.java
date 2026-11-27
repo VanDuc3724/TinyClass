@@ -70,15 +70,19 @@ public class AccountRecoveryService {
         if (found.isEmpty()) return true;
         var user = lockUser(found.get().getId());
         if (!"ACTIVE".equals(user.getStatus()) || user.getPasswordHash() == null) return true;
-        String raw = issue(user, "RESET_PASSWORD", 30 * 60);
-        try { mailer.send(user.getEmail(), "TinyClass — Khôi phục mật khẩu",
-                "Bạn đã yêu cầu đặt lại mật khẩu TinyClass. Mở liên kết trong 30 phút:\n\n"
-                        + mailer.link("/reset-password", "token=" + raw)
-                        + "\n\nNếu không yêu cầu, bạn có thể bỏ qua email. Mật khẩu hiện tại chưa thay đổi."); }
-        catch (ApiException unavailable) {
+        String raw = SecretTokens.generate();
+        String link;
+        try {
+            mailer.requireAvailable();
+            link = mailer.link("/reset-password", "token=" + raw);
+        } catch (ApiException unavailable) {
             if (!"MAIL_UNAVAILABLE".equals(unavailable.code())) throw unavailable;
-            // No account-state leak or raw failed-email logging when the SMTP service is unavailable.
+            return true;
         }
+        var token = issue(user, "RESET_PASSWORD", raw, 30 * 60);
+        mailer.enqueue(token, user.getEmail(), "TinyClass — Khôi phục mật khẩu",
+                "Bạn đã yêu cầu đặt lại mật khẩu TinyClass. Mở liên kết trong 30 phút:\n\n"
+                        + link + "\n\nNếu không yêu cầu, bạn có thể bỏ qua email. Mật khẩu hiện tại chưa thay đổi.");
         return true;
     }
 
@@ -95,19 +99,18 @@ public class AccountRecoveryService {
     }
 
     public void issueVerification(UserAccount user, String invitation) {
-        String raw = issue(user, "VERIFY_EMAIL", 24 * 3600);
+        String raw = SecretTokens.generate();
+        var token = issue(user, "VERIFY_EMAIL", raw, 24 * 3600);
         String fragment = "token=" + raw;
         if (invitation != null && !invitation.isBlank()) fragment += "&invitation=" + invitation;
-        mailer.send(user.getEmail(), "TinyClass — Xác minh email",
+        mailer.enqueue(token, user.getEmail(), "TinyClass — Xác minh email",
                 "Chào " + user.getDisplayName() + ",\n\nXác minh email để tiếp tục với TinyClass. Liên kết có hiệu lực trong 24 giờ:\n\n"
                         + mailer.link("/verify-email", fragment)
                         + "\n\nChỉ nhận lời mời khi bạn biết giáo viên đã mời mình. Không chia sẻ liên kết này với người khác.");
     }
-    private String issue(UserAccount user, String purpose, long seconds) {
+    private AuthToken issue(UserAccount user, String purpose, String raw, long seconds) {
         consume(user.getId(), purpose);
-        String raw = SecretTokens.generate();
-        tokens.saveAndFlush(new AuthToken(user.getId(), purpose, raw, seconds));
-        return raw;
+        return tokens.saveAndFlush(new AuthToken(user.getId(), purpose, raw, seconds));
     }
     private void consume(UUID userId, String purpose) {
         for (var token : tokens.findByUserIdAndPurposeAndConsumedAtIsNull(userId, purpose)) token.consume();

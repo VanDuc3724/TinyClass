@@ -66,6 +66,7 @@ export function LoginPage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   if (auth.account)
     return (
       <Navigate
@@ -84,6 +85,7 @@ export function LoginPage() {
       const account = await auth.login(
         String(values.get("email")).trim(),
         String(values.get("password")),
+        rememberMe,
       );
       const root = account.role === "TEACHER" ? "/teacher" : "/family";
       const from = location.state?.from;
@@ -169,6 +171,15 @@ export function LoginPage() {
               </button>
             </span>
           </Field>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(event) => setRememberMe(event.target.checked)}
+              disabled={busy}
+            />
+            <span>Ghi nhớ đăng nhập trên thiết bị này (phụ huynh)</span>
+          </label>
           <button
             className="button button-primary button-full"
             disabled={busy || status.loading}
@@ -177,7 +188,7 @@ export function LoginPage() {
             <Icon name="arrow" />
           </button>
         </form>
-        <GoogleButton />
+        <GoogleButton rememberMe={rememberMe} />
         <p className="auth-help">
           <Link to="/forgot-password">Quên mật khẩu?</Link>
         </p>

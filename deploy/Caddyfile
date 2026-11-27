@@ -1,0 +1,31 @@
+{$TINYCLASS_DOMAIN} {
+	encode zstd gzip
+	root * /srv
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+	}
+	header /manifest.webmanifest Content-Type application/manifest+json
+
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy backend:8080 {
+			health_uri /api/v1/health
+			health_interval 15s
+		}
+	}
+
+	handle /assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		header Cache-Control no-cache
+		header Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self'"
+		try_files {path} /index.html
+		file_server
+	}
+}

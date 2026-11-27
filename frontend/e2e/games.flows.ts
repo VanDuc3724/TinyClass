@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
+import { e2eConsent } from "./privacy-fixtures";
+import { testMailLink } from "./mail-fixtures";
 import type { APIRequestContext, Page, Request } from "@playwright/test";
 
 export function registerGameFlows(
@@ -119,20 +122,7 @@ export function registerGameFlows(
       await expect(
         parent.getByRole("heading", { name: "Xác minh email để tiếp tục" }),
       ).toBeVisible();
-      let verify = "";
-      await expect
-        .poll(async () => {
-          const mail = await parent.request.get(
-            `http://127.0.0.1:18026/view/latest.txt?query=${encodeURIComponent(`to:${parentEmail}`)}`,
-          );
-          verify =
-            (await mail.text()).match(
-              /http:\/\/127\.0\.0\.1:5174\/verify-email#[^\s]+/,
-            )?.[0] || "";
-          return !!verify;
-        })
-        .toBe(true);
-      await parent.goto(verify);
+      await parent.goto(await testMailLink(parent.request, parentEmail, "verify-email"));
       await parent
         .getByRole("button", { name: "Xác minh email", exact: true })
         .click();
@@ -144,6 +134,7 @@ export function registerGameFlows(
       ).get("token");
       await post(parent, "/guardian-invitations/accept", {
         token,
+        consent: e2eConsent,
         relationshipLabel: "Gia đình",
       });
     } finally {
@@ -336,10 +327,11 @@ export function registerGameFlows(
   });
   test("trò chơi: bé chơi ba kiểu, tiếp tục sau reload, retry an toàn và bộ sưu tập mobile", async ({
     page,
+    browserName,
   }) => {
     test.setTimeout(120000);
     const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    collectPageErrors(page, errors);
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page, true);
     await page.goto(
@@ -378,15 +370,18 @@ export function registerGameFlows(
     await page
       .getByRole("button", { name: "Nghe hướng dẫn", exact: true })
       .click();
-    await expect
-      .poll(() =>
-        page
-          .getByRole("dialog")
-          .locator("audio")
-          .first()
-          .evaluate((el: HTMLAudioElement) => el.currentTime),
-      )
-      .toBeGreaterThan(0);
+    const audio = page.getByRole("dialog").locator("audio").first();
+    if (browserName === "webkit" && process.platform === "win32") {
+      // This WebKit build also rejects the PCM WAV fixture from a data URL.
+      await expect(page.getByText("Chưa nghe được. Thử lại nhé.", { exact: true })).toBeVisible();
+      const src = await audio.getAttribute("src");
+      expect(src).toContain(`/game-assignments/${assignments.CHOICE}/files/`);
+      const range = await page.request.get(src!, { headers: { Range: "bytes=0-11" } });
+      expect(range.status()).toBe(206);
+      expect((await range.body()).toString("ascii", 8, 12)).toBe("WAVE");
+    } else {
+      await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0);
+    }
     const before = await get(page, `/family/children/${child}/games`);
     const attemptId = before.find(
       (g: { id: string }) => g.id === assignments.CHOICE,

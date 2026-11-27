@@ -28,11 +28,11 @@ TC-024 đã có **Thông báo lớp**: soạn nháp/đăng/sửa/lưu trữ, d�
 
 TC-025 đã hoàn thiện **Tổng quan**: lọc lớp, học phí còn phải thu/quá hạn, khoản ghi nhận theo tháng Việt Nam và cập nhật cá nhân. Gia đình có tổng quan từng bé với tiến độ, tiếp tục hoạt động, lịch sắp tới, phản hồi, học phí và bảng tin; đổi bé/rời lớp/thu hồi tuân quyền nguồn. Xem [hướng dẫn tổng quan](doc/17-tong-quan-va-trai-nghiem.md) và [báo cáo mới nhất](doc/verification/2026-11-03-dashboard.md).
 
-Cấu hình Google thật tạm hoãn theo yêu cầu; các luồng trên dùng email/mật khẩu, không cần Google. Mã Google của TC-009 có kiểm thử riêng. Drive tiếp tục theo [backlog](doc/plan/02-backlog.md).
+Bản đầu dùng LOCAL, Google Drive cá nhân, đăng nhập Google và SMTP, cùng các chức năng hiện có gồm Góc chơi. TC-011 đã chạy qua kiểm thử Drive giả lập. Cần nghiệm thu Drive, Google và SMTP bằng tài khoản thử trước khi mời phụ huynh. [Quyết định phát hành](doc/spec/06-decisions.md#release-01) · [Checklist phát hành](doc/plan/03-validation-and-release.md)
 
 TC-029 bổ sung **Kho trò chơi / Góc chơi của bé** với Chọn hình đúng, Ghép cặp và Lật thẻ ghi nhớ. Cô soạn/chơi thử/giao cho lớp hoặc từng bé; gia đình chơi tiếp, xem sao/bộ sưu tập và lịch sử. Mỗi lần giao giữ bản nội dung riêng, quyền được kiểm tra cả khi rời lớp/thu hồi. Xem [hướng dẫn góc chơi](doc/18-goc-choi.md) và [spec](doc/spec/07-games.md).
 
-Để đưa máy cho bé, phụ huynh đăng nhập, chọn hồ sơ rồi bấm **Mở góc của bé**. Bé chọn **Học bài** hoặc **Chơi** bằng nút lớn. Từ góc của bé, bấm **Về trang phụ huynh** để xem lịch, học phí và các thông tin gia đình.
+Để đưa máy cho bé, phụ huynh đăng nhập, chọn hồ sơ rồi bấm **Mở góc của bé**. Bé chọn **Học bài** hoặc **Chơi** bằng nút lớn. Khi bấm **Về trang phụ huynh**, phụ huynh xác nhận bằng mật khẩu hoặc mã email dùng một lần trước khi xem lịch, học phí và thông tin gia đình.
 
 Nghiệm thu TC-029 ngày 08–09/11/2026: **214 kiểm thử backend, 47 E2E, build/lint đạt**. Có ba trò chơi và sáu lần giao demo để review tại **http://127.0.0.1:5175**. Xem [báo cáo](doc/verification/2026-11-08-games.md).
 
@@ -40,7 +40,7 @@ Tối ưu ngày 17/11/2026: bộ chọn ảnh/âm thanh phân trang và lọc t�
 
 Review giao diện cùng ngày cải thiện tổng quan bé, bộ lọc điểm danh và trò chơi trên mobile; sửa Back/Forward tìm kiếm, menu trang con, focus và phân biệt lỗi tải với kho rỗng. Xem [báo cáo review UI](doc/verification/2026-11-17-ui-review.md).
 
-Tối ưu ngày 17/11/2026: bộ chọn ảnh/âm thanh phân trang và lọc tại server, tìm kiếm chờ ngừng gõ; thống kê tiến độ gộp truy vấn theo trang; màn hình lỗi giữ điều hướng và có nút tải lại. Xem [phạm vi và kết quả kiểm tra](doc/verification/2026-11-17-optimization.md).
+Bản vận hành ngày 27/11/2026 có phiên PostgreSQL, Google Drive, ghi âm và chuyển đổi video, quyền riêng tư của bé, cùng cấu hình Docker Compose và Caddy. Kết quả mới nhất gồm 252 kiểm thử backend và 14 kiểm thử Vitest. Xem [báo cáo kiểm thử và các bước nghiệm thu còn lại](doc/verification/2026-11-27-operational-hardening.md).
 
 ## Yêu cầu phát triển
 
@@ -103,11 +103,11 @@ Trang **Quên mật khẩu** gửi hướng dẫn vào cùng hộp thư local. L
 
 Giữ `TINYCLASS_PUBLIC_URL` trùng địa chỉ frontend, mặc định `http://localhost:5173`, để các link trong email/lời mời mở đúng ứng dụng. Nếu đổi cổng/origin, đặt biến này trong `.env` và khởi động lại backend. SMTP local mặc định 11025, UI 18025; có thể đổi bằng TINYCLASS_MAIL_PORT/TINYCLASS_MAIL_UI_PORT.
 
-Phiên nằm trong bộ nhớ backend, hết sau 30 phút không hoạt động hoặc khi backend khởi động lại. Cookie HttpOnly/SameSite=Lax; production bật Secure. Frontend lấy lại CSRF sau đăng nhập/đăng xuất, không lưu session hoặc mật khẩu trong localStorage. Các endpoint quản lý chỉ dành cho TEACHER và lọc dữ liệu theo chủ sở hữu.
+PostgreSQL lưu phiên qua các lần khởi động lại backend. Phiên thường hết hạn sau 30 phút không hoạt động. Phụ huynh có thể chọn ghi nhớ đăng nhập trong tối đa 30 ngày trên thiết bị riêng. Cookie dùng HttpOnly và SameSite=Lax, production bật Secure. Frontend lấy lại CSRF sau đăng nhập và đăng xuất. Các endpoint quản lý yêu cầu vai trò giáo viên và lọc theo chủ sở hữu.
 
 ## Bật đăng nhập Google
 
-Phần này tùy chọn và hiện tạm hoãn; có thể bỏ qua để dùng lớp/gia đình/học liệu bằng email/mật khẩu.
+Thiết lập Google là tùy chọn khi chạy local. Khi nghiệm thu bản đầu, kiểm tra Google thật trên môi trường HTTPS bằng tài khoản thử.
 
 Google mặc định tắt. Tạo Web OAuth client, khai báo callback `http://localhost:5173/api/v1/auth/google/callback`, thêm `TINYCLASS_GOOGLE_LOGIN_ENABLED=true`, `TINYCLASS_GOOGLE_CLIENT_ID` và `TINYCLASS_GOOGLE_CLIENT_SECRET` vào `.env`, rồi khởi động lại backend. Giữ `TINYCLASS_PUBLIC_URL` và host frontend trùng callback. Làm theo [hướng dẫn đầy đủ](doc/07-google-login-local.md); không commit client secret.
 
@@ -125,23 +125,25 @@ cd Backend
 
 `verify` kiểm tra cả profile local và test. Database test riêng `tinyclass_test` ở cổng 55433 dùng tmpfs; dữ liệu test không nằm trong database phát triển. Test HTTP chạy ở port ngẫu nhiên, audit round-trip được rollback.
 
-Bộ kiểm tra reset dữ liệu trong `tinyclass_test` trước từng tình huống; database này dành riêng cho dữ liệu giả có thể tạo lại. Mailpit test riêng tại http://localhost:18026/SMTP 11026; không ảnh hưởng hộp thư local. Hiện verify gồm 200 test (LocalProfileStartupTests cần database phát triển đang chạy), E2E đạt 44 luồng; có migration qua V19, upload/Range/quota và tệp lưu trong PostgreSQL, học liệu/giao bài/quyền theo bé, sản phẩm/phản hồi/vòng học mới, lịch tuần/đổi/hủy/quyền gia đình, điểm danh/snapshot/hoàn thành/lịch sử công khai, nhận xét/tệp riêng và hành trình bé, dashboard theo lớp/ngày Việt Nam, ghi thu/void/chống lặp và thu vượt/quyền lịch sử, bảng tin/revision đọc/cập nhật nguyên tử và lọc quyền nguồn, tổng quan từng bé/lớp/tổng tiền nguyên chính xác, giao diện/bàn phím, token/SMTP và OIDC có chữ ký thử nghiệm. Kết quả này không thay kiểm tra Google/SMTP thật.
+Bộ kiểm tra reset dữ liệu giả trong `tinyclass_test`. Mailpit test phục vụ web ở cổng 18026 và SMTP ở cổng 11026. Xem kết quả của từng lượt Maven trong `Backend/target/surefire-reports` và ảnh lỗi Playwright trong `frontend/test-results`.
 
 Kiểm tra frontend từ thư mục `frontend/`:
 
 ```powershell
 npm.cmd run build
 npm.cmd run lint
+npm.cmd test
 ```
 
-Kiểm thử giao diện với Edge đã cài trên Windows, sau backend `verify`, khi hai database và Mailpit test đang chạy:
+Chạy kiểm thử giao diện bằng Chromium sau backend `verify`, khi `postgres-test` và `mailpit-test` đang chạy. Trên Linux hoặc macOS dùng `npm` thay cho `npm.cmd`.
 
 ```powershell
 cd frontend
+npx.cmd playwright install chromium webkit
 npm.cmd run test:e2e
 ```
 
-Playwright tự chạy backend kiểm thử tại 18080, Vite tại 5174 và OIDC provider thử nghiệm tại 19090, rồi dừng các tiến trình này khi xong. Script dùng test classpath, chỉ reset database `tinyclass_test` của service `postgres-test`; cấu hình database phát triển được giữ nguyên. E2E dùng tài khoản/hồ sơ giả, không kết nối Google thật; ảnh chụp ở `frontend/test-results/` được gitignore. Không chạy Maven và E2E đồng thời vì cùng dùng database test. Không bật provider thử nghiệm trên môi trường dùng dữ liệu thật.
+Đặt `TINYCLASS_E2E_BROWSER=webkit` để chọn WebKit. Playwright tự chạy backend test ở cổng 18080, Vite ở 5174 và OIDC giả ở 19090. Trình khởi chạy chỉ reset database `tinyclass_test` của service Compose `postgres-test`. Chạy Maven verify và E2E lần lượt vì dùng chung database test. CI chạy Chromium và WebKit trong hai job độc lập.
 
 Dừng dịch vụ test khi xong, từ thư mục gốc:
 
@@ -153,8 +155,10 @@ Dừng các dịch vụ local của project bằng `docker compose --profile tes
 
 ## Tài liệu
 
+Triển khai HTTPS, cấu hình Google/SMTP và diễn tập phục hồi theo [hướng dẫn vận hành](deploy/README.md).
+
 - [Tổng hợp tài liệu](doc/README.md)
-- [Spec](doc/spec/README.md) và [OpenAPI hiện có](doc/spec/openapi.yaml)
+- [Spec](doc/spec/README.md), [hợp đồng OpenAPI](doc/spec/openapi.yaml) và [cách sinh kiểu API](frontend/tools/openapi/README.md)
 - [Plan/backlog](doc/plan/README.md)
 - [Kết quả kiểm tra nền tảng](doc/verification/2026-11-01-foundation.md)
 - [Kết quả kiểm tra tài khoản/lớp và ảnh giao diện](doc/verification/2026-11-01-accounts-and-classes.md)

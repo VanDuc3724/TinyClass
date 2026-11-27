@@ -5,7 +5,7 @@ export interface AuthState {
   loading: boolean;
   error: unknown;
   expired: boolean;
-  login: (email: string, password: string) => Promise<Account>;
+  login: (email: string, password: string, rememberMe?: boolean) => Promise<Account>;
   logout: () => Promise<void>;
   endSession: () => void;
   retry: () => void;

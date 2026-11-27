@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
 import type { Page } from "@playwright/test";
 import { registerFamilyFlows } from "./family.flows";
 import { registerGoogleFlows } from "./google.flows";
@@ -69,7 +70,7 @@ test("tạo lớp, thêm hồ sơ, rời/quay lại và đọc lịch sử bằn
   page,
 }) => {
   const runtimeErrors: string[] = [];
-  page.on("pageerror", (error) => runtimeErrors.push(error.message));
+  collectPageErrors(page, runtimeErrors);
   await login(page);
   await page.goto("/teacher/classes/new");
   await page.getByLabel("Tên lớp", { exact: true }).fill(className);

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 export function registerSubmissionFlows(
@@ -93,10 +94,11 @@ export function registerSubmissionFlows(
   test("gia đình lưu nháp, upload lỗi giữ chữ, gửi lại sau góp ý và cô chấp nhận kèm âm thanh", async ({
     page,
     browser,
+    browserName,
   }) => {
     test.setTimeout(100_000);
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    collectPageErrors(page, errors);
     await login(page);
     const students = (
       await (await page.request.get("/api/v1/students?size=100")).json()
@@ -155,13 +157,12 @@ export function registerSubmissionFlows(
     });
     try {
       const parent = await parentContext.newPage();
-      parent.on("pageerror", (error) => errors.push(error.message));
+      collectPageErrors(parent, errors);
       await login(parent, parentEmail, parentPassword, "family");
       await parent.goto(`${itemPath()}?kid=1`);
       await parent.getByRole("button", { name: "Gửi bài cùng người lớn", exact: true }).click();
       const gate = parent.getByRole("dialog", { name: "Nhờ người lớn xác nhận", exact: true });
-      const [, first, second] = (await gate.locator("label").innerText()).match(/(\d+) \+ (\d+)/)!;
-      await gate.getByRole("textbox", { name: /^Kết quả của/ }).fill(String(Number(first) + Number(second)));
+      await gate.getByLabel("Mật khẩu phụ huynh", { exact: true }).fill(parentPassword);
       await gate.getByRole("button", { name: "Xác nhận", exact: true }).click();
       await expect(parent).toHaveURL((url) => url.pathname === itemPath() && url.search === "" && url.hash === "#san-pham");
       await expect(parent.locator("#san-pham")).toBeFocused();
@@ -366,23 +367,16 @@ export function registerSubmissionFlows(
       await parent.goto(
         `/family/children/${childId}/submissions/${acceptedSubmission}`,
       );
-      await expect(
-        parent.getByLabel("Nghe phản hồi của cô", { exact: true }),
-      ).toBeVisible();
-      await expect
-        .poll(() =>
-          parent
-            .getByLabel("Nghe phản hồi của cô", { exact: true })
-            .evaluate((element) => (element as HTMLAudioElement).duration),
-        )
-        .toBeGreaterThan(0);
-      expect(
-        (
-          await parent.request.get(
-            `/api/v1/family/children/${childId}/submissions/${acceptedSubmission}/files/${audioId}/content`,
-          )
-        ).status(),
-      ).toBe(200);
+      const feedbackAudio = parent.getByLabel("Nghe phản hồi của cô", { exact: true });
+      const audioUrl = `/api/v1/family/children/${childId}/submissions/${acceptedSubmission}/files/${audioId}/content`;
+      await expect(feedbackAudio).toBeVisible();
+      await expect(feedbackAudio).toHaveAttribute("src", audioUrl);
+      if (browserName !== "webkit" || process.platform !== "win32") {
+        await expect.poll(() => feedbackAudio.evaluate((element: HTMLAudioElement) => element.duration)).toBeGreaterThan(0);
+      }
+      const response = await parent.request.get(audioUrl);
+      expect(response.status()).toBe(200);
+      expect(await response.body()).toEqual(wave());
       await parent.setViewportSize({ width: 320, height: 900 });
       await screenshot(parent, "family-feedback-320");
       expect(errors).toEqual([]);

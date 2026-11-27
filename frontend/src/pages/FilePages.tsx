@@ -65,6 +65,7 @@ export default function FileLibraryPage() {
   const [selected, setSelected] = useState<MediaFile | null>(null),
     [error, setError] = useState<unknown>(null),
     [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const files = useResource(
     useCallback(
       (signal) =>
@@ -101,7 +102,24 @@ export default function FileLibraryPage() {
       setBusy(false);
     }
   }
-  const local = storage.data?.find((item) => item.provider === "LOCAL");
+  async function deleteFile(file: MediaFile) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete<boolean>(
+        `/files/${file.id}${query({ version: file.version })}`,
+      );
+      setSelected(null);
+      setConfirmDelete(false);
+      setPage(0);
+      reload();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const defaultStorage = storage.data?.find((item) => item.isDefault);
   return (
     <>
       <PageHeader
@@ -118,19 +136,18 @@ export default function FileLibraryPage() {
           </button>
         }
       />
-      {local && (
+      {defaultStorage && (
         <div className="storage-banner">
           <span className="stat-icon mint">
             <Icon name="book" />
           </span>
           <div>
-            <strong>{local.displayName}</strong>
+            <strong>{defaultStorage.displayName}</strong>
             <p className="muted">
-              Đã dùng {bytes(local.usedBytes)} / {bytes(local.quotaBytes)} · Kho
-              mặc định
+              Kho mặc định · Đã dùng {bytes(defaultStorage.usedBytes)} / {bytes(defaultStorage.quotaBytes)}
             </p>
           </div>
-          <Badge label="Riêng tư" />
+          <Badge status={defaultStorage.status} />
         </div>
       )}
       <ErrorNotice error={files.error || storage.error} retry={reload} />
@@ -188,6 +205,7 @@ export default function FileLibraryPage() {
                   onClick={() => {
                     setSelected(file);
                     setError(null);
+                    setConfirmDelete(false);
                   }}
                 >
                   <div
@@ -319,6 +337,39 @@ export default function FileLibraryPage() {
               Tải bản gốc
             </a>
           )}
+          {selected.status !== "UPLOADING" &&
+            (confirmDelete ? (
+              <div className="policy-editor">
+                <p>Xóa tệp này khỏi kho?</p>
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    disabled={busy}
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Giữ tệp
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={busy}
+                    onClick={() => void deleteFile(selected)}
+                  >
+                    {busy ? "Đang xóa…" : "Xác nhận xóa"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="button button-ghost"
+                disabled={busy}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Xóa tệp
+              </button>
+            ))}
         </Modal>
       )}
     </>
@@ -336,6 +387,7 @@ export function UploadModal({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null),
     [chosen, setChosen] = useState<File | null>(null);
+  const defaultStorage = connections.find((item) => item.isDefault);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!chosen) return;
@@ -369,7 +421,7 @@ export function UploadModal({
             type="file"
             required
             disabled={busy}
-            accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.mp3,.wav,.ogg,.mp4,.webm"
+            accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.mp3,.wav,.ogg,.m4a,.mp4,.webm"
             onChange={(event) => setChosen(event.target.files?.[0] || null)}
           />
         </Field>
@@ -380,15 +432,16 @@ export function UploadModal({
         )}
         <Field label="Nơi lưu">
           <select name="connection" disabled={busy}>
+            <option value="">
+              {defaultStorage ? `${defaultStorage.displayName} (mặc định${defaultStorage.status === "CONNECTED" ? "" : ", tạm mất kết nối"})` : "Kho mặc định"}
+            </option>
             {connections
-              .filter((item) => item.status === "CONNECTED")
+              .filter((item) => item.status === "CONNECTED" && !item.isDefault)
               .map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.displayName}
                 </option>
               ))}
-            {!connections.length && <option value="">Máy chủ TinyClass</option>}
-            <option disabled>Google Drive — chưa kết nối</option>
           </select>
         </Field>
         <label className="checkbox-field">

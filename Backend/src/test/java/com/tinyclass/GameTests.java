@@ -176,11 +176,13 @@ class GameTests {
             assertThat(detail.path("snapshot")).isEqualTo(assigned.path("snapshot"));
             assertThat(detail.path("recipientCount").longValue()).isEqualTo(1);
             assertThat(detail.path("revokedCount").longValue()).isEqualTo(1);
+            assertThat(ok(t.get(assignmentPath + "/results"), 200).get(0).path("accessStatus").stringValue()).isEqualTo("REVOKED");
             assertThat(p.get("/game-attempts/"+active.path("id").stringValue()).status()).isEqualTo(404);assertThat(p.post("/game-attempts/"+active.path("id").stringValue()+"/moves",Map.of("clientRequestId",UUID.randomUUID(),"version",0,"action","ANSWER","optionId",answer(g))).status()).isEqualTo(404);
             assertThat(collect(p).path("totalStars").longValue()).isEqualTo(3);assertThat(ok(p.get("/family/children/"+child+"/games/history"),200).get(0).path("id")).isEqualTo(completed.path("id"));
             ok(t.patch("/enrollments/"+enrollment,Map.of("version",1,"status","ACTIVE","reason","Bé quay lại")),200);assertThat(ok(p.get("/family/children/"+child+"/games"),200).size()).isZero();
             var regranted = ok(t.post(assignmentPath+"/recipients",Map.of("version",0,"studentIds",List.of(child),"reason","Cô mở lại trò chơi")),200);
             assertThat(regranted.path("revokedCount").longValue()).isZero();
+            assertThat(ok(t.get(assignmentPath + "/results"), 200).get(0).path("accessStatus").stringValue()).isEqualTo("ACTIVE");
             assertThat(ok(p.get("/game-attempts/"+active.path("id").stringValue()),200).path("id")).isEqualTo(active.path("id"));
             jdbc.update("update student_guardians set status='REVOKED' where guardian_user_id=?",parentId);assertThat(p.get("/family/children/"+child+"/games/history").status()).isEqualTo(404);
         }
@@ -193,6 +195,7 @@ class GameTests {
             var revoked = assign(t, g, Instant.now().minusSeconds(60));
             var attempt = start(p, assigned);
             String attemptPath = "/game-attempts/" + attempt.path("id").stringValue();
+            String results = "/game-assignments/" + assigned.path("id").stringValue() + "/results";
             String revokedPath = "/game-assignments/" + revoked.path("id").stringValue();
             String classPath = "/classes/" + classroom;
 
@@ -200,12 +203,15 @@ class GameTests {
             var archived = ok(t.post(classPath + "/archive", Map.of("version", before.path("version").longValue())), 200);
             assertThat(ok(p.get("/family/children/" + child + "/games"), 200).size()).isZero();
             assertThat(p.get(attemptPath).status()).isEqualTo(404);
+            assertThat(ok(t.get(results), 200).get(0).path("accessStatus").stringValue()).isEqualTo("PAUSED");
             ok(t.post(revokedPath + "/revoke", Map.of("version", 0, "reason", "Cô thu hồi trò chơi")), 200);
 
             ok(t.post(classPath + "/restore", Map.of("version", archived.path("version").longValue())), 200);
             var games = ok(p.get("/family/children/" + child + "/games"), 200);
             assertThat(games.size()).isEqualTo(1);
             assertThat(games.get(0).path("id")).isEqualTo(assigned.path("id"));
+            assertThat(ok(t.get(results), 200).get(0).path("accessStatus").stringValue()).isEqualTo("ACTIVE");
+            assertThat(ok(t.get(revokedPath + "/results"), 200).get(0).path("accessStatus").stringValue()).isEqualTo("REVOKED");
             assertThat(start(p, assigned).path("id")).isEqualTo(attempt.path("id"));
         }
     }
@@ -260,7 +266,7 @@ class GameTests {
                 pending.set(worker.submit(()->t.post("/game-assignments/"+a+"/recipients",Map.of("version",0,"studentIds",List.of(child),"reason","Concurrent grant"))));
                 await().atMost(java.time.Duration.ofSeconds(5)).until(()->jdbc.queryForObject("select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like 'select id from classes where id=%'",Long.class)>0);
                 jdbc.update("update class_enrollments set status='WITHDRAWN',ended_at=now(),status_changed_at=now(),version=version+1 where id=?",UUID.fromString(enrollment));
-                jdbc.update("update game_recipients set revoked_at=now(),revoke_reason='Concurrent withdrawal' where game_assignment_id=?",a);
+                jdbc.update("update game_recipients set grant_status='REVOKED',revoked_at=now(),revoke_reason='Concurrent withdrawal' where game_assignment_id=?",a);
             });
             assertThat(pending.get().get(10,TimeUnit.SECONDS).status()).isEqualTo(404);
             ok(t.patch("/enrollments/"+enrollment,Map.of("version",1,"status","ACTIVE","reason","Return")),200);

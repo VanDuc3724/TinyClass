@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
+import { acceptWithConsent } from "./privacy-fixtures";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 async function login(
@@ -47,7 +49,7 @@ export function registerDesignFlows(
   }) => {
     test.setTimeout(90_000);
     const runtimeErrors: string[] = [];
-    page.on("pageerror", (error) => runtimeErrors.push(error.message));
+    collectPageErrors(page, runtimeErrors);
     await login(page, email, password, "/teacher");
     await expect(
       page.getByRole("region", { name: "Học sinh đang học", exact: true }),
@@ -90,16 +92,13 @@ export function registerDesignFlows(
     await ready(page);
     for (const width of [320, 375, 768, 1024, 1280, 1536]) {
       await page.setViewportSize({ width, height: 1000 });
-      await fits(page);
       if (width >= 1200) {
-        await expect(page.locator(".sidebar")).toBeVisible();
-        expect(
-          Math.round((await page.locator(".sidebar").boundingBox())!.width),
-        ).toBe(264);
+        await expect(page.locator(".sidebar")).toHaveJSProperty("offsetWidth", 264);
       } else
         await expect(
           page.getByRole("button", { name: "Mở menu" }),
         ).toBeVisible();
+      await fits(page);
       await page.screenshot({
         path: `test-results/design-dashboard-${width}.png`,
         fullPage: true,
@@ -322,9 +321,7 @@ export function registerDesignFlows(
       const parent = await context.newPage();
       await login(parent, parentEmail, parentPassword, "/family");
       await parent.goto(inviteUrl);
-      await parent
-        .getByRole("button", { name: "Nhận lời mời", exact: true })
-        .click();
+      await acceptWithConsent(parent);
       await expect(parent).toHaveURL(
         new RegExp(`/family/children/${second.id}$`),
       );

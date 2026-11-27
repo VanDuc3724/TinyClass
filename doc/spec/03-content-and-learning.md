@@ -85,7 +85,7 @@ Tỷ lệ là số item bắt buộc hoàn thành chia tổng item bắt buộc 
 | Nhóm | Dữ liệu | API chính sau `/api/v1` |
 |---|---|---|
 | Thư viện | `topics`, `lessons`, `lesson_blocks`, `lesson_topics`, `courses`, `course_lessons` | `/topics`, `/lessons`, `/courses`, publish/archive và cập nhật có version |
-| Kho/file | `storage_connections`, `files` | `/storage-connections`, luồng `/storage/google-drive/*`, `/files`, `/files/{fileId}/policy`, `/content`, `/download` |
+| Kho/file | `storage_connections`, `files` | `/storage-connections`, `/storage-connections/drive/*`, `/storage-connections/{id}/default`, `/files`, `/files/{fileId}/policy`, `/content`, `/download` |
 | Lần giao | `assignments`, `assignment_items`, `assignment_recipients` | `/assignments`, publish/revoke/recipients |
 | Học tập | `student_progress`, `submissions`, `submission_attachments` | API family theo bé/item, confirm/open, submit/review/reopen |
 

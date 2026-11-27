@@ -48,4 +48,5 @@ public class UserAccount extends BaseEntity {
     public long getCredentialVersion() { return credentialVersion; }
     public void bumpCredentials() { credentialVersion++; }
     public void changePassword(String hash) { passwordHash = hash; passwordChangedAt = Timestamps.now(); bumpCredentials(); }
+    void rehashPassword(String hash) { passwordHash = hash; }
 }

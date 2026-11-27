@@ -140,6 +140,9 @@ export const api = {
   async patch<T>(path: string, body: unknown): Promise<T> {
     return (await send<{ data: T }>(path, "PATCH", body)).data;
   },
+  async delete<T>(path: string): Promise<T> {
+    return (await send<{ data: T }>(path, "DELETE")).data;
+  },
   async put<T>(path: string, body: unknown): Promise<T> {
     return (await send<{ data: T }>(path, "PUT", body)).data;
   },

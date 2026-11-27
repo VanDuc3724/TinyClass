@@ -5,5 +5,6 @@ import java.util.*;
 public interface StorageConnectionRepository extends JpaRepository<StorageConnection, UUID> {
     List<StorageConnection> findByTeacherId(UUID teacher);
     Optional<StorageConnection> findByTeacherIdAndProvider(UUID teacher, String provider);
+    Optional<StorageConnection> findByTeacherIdAndDefaultStorageTrue(UUID teacher);
     Optional<StorageConnection> findByIdAndTeacherId(UUID id, UUID teacher);
 }

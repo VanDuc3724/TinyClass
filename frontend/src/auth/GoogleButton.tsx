@@ -10,11 +10,13 @@ export default function GoogleButton({
   invitationToken,
   displayName,
   label,
+  rememberMe,
 }: {
   intent?: GoogleIntent;
   invitationToken?: string;
   displayName?: string;
   label?: string;
+  rememberMe?: boolean;
 }) {
   const provider = useResource(
     useCallback(
@@ -30,7 +32,7 @@ export default function GoogleButton({
     setBusy(true);
     setError(null);
     try {
-      await startGoogle(intent, invitationToken, displayName);
+      await startGoogle(intent, invitationToken, displayName, rememberMe);
     } catch (failure) {
       setError(failure);
       setBusy(false);

@@ -16,6 +16,7 @@ export interface StorageConnection {
   id: string;
   provider: string;
   displayName: string;
+  accountEmail?: string | null;
   status: string;
   isDefault: boolean;
   usedBytes: number;

@@ -556,9 +556,7 @@ export function TeacherGameResultsPage() {
                       <small>{r.attempts} lượt đã bắt đầu</small>
                     </td>
                     <td>
-                      {r.revokedAt
-                        ? "Đã thu hồi"
-                        : "Theo quyền lớp/bé hiện tại"}
+                      {{ ACTIVE: "Đang có quyền", PAUSED: "Tạm dừng", REVOKED: "Đã thu hồi" }[r.accessStatus]}
                     </td>
                     <td>{r.completedAttempts}</td>
                     <td>

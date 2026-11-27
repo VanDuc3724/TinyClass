@@ -2,21 +2,30 @@ package com.tinyclass;
 
 import com.tinyclass.auth.UserAccount;
 import com.tinyclass.auth.UserAccountRepository;
+import com.tinyclass.auth.UserPrincipal;
+import com.tinyclass.auth.ParentAccessVerification;
+import com.tinyclass.common.api.ApiException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import java.net.*;
 import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "tinyclass.auth.setup-key=integration-only-setup-secret-0123456789",
@@ -32,6 +41,7 @@ class AccountsAndClassesTests {
     @Autowired JsonMapper json;
     @Autowired UserAccountRepository users;
     @Autowired PasswordEncoder passwords;
+    @Autowired ParentAccessVerification parentVerification;
 
     @BeforeEach
     void resetOnlyTheDedicatedTestDatabase() {
@@ -71,6 +81,9 @@ class AccountsAndClassesTests {
                 assertThat(result.body().path("code").stringValue()).isEqualTo("INVALID_CREDENTIALS");
             }
             assertThat(client.get("/auth/me").status()).isEqualTo(401);
+            assertThat(jdbc.queryForObject("select count(*) from audit_events where action = 'LOGIN_FAILED' "
+                    + "and reason = 'INVALID_CREDENTIALS' and changed_fields->>'method' = 'PASSWORD' "
+                    + "and request_id is not null", Integer.class)).isEqualTo(3);
         }
     }
 
@@ -80,9 +93,9 @@ class AccountsAndClassesTests {
         try (var client = new Browser()) {
             var csrf = client.get("/auth/csrf");
             String initialSession = client.sessionId();
-            var login = client.post("/auth/login", Map.of("email", EMAIL.toUpperCase(Locale.ROOT), "password", PASSWORD));
+            var login = client.post("/auth/login", Map.of("email", EMAIL.toUpperCase(Locale.ROOT), "password", PASSWORD, "rememberMe", true));
             assertThat(login.status()).isEqualTo(200);
-            assertThat(login.headers().allValues("Set-Cookie").toString()).contains("HttpOnly", "SameSite=Lax");
+            assertThat(login.headers().allValues("Set-Cookie").toString()).contains("HttpOnly", "SameSite=Lax").doesNotContain("Max-Age");
             assertThat(client.sessionId()).isNotEqualTo(initialSession);
             assertThat(client.get("/auth/me").data().path("role").stringValue()).isEqualTo("TEACHER");
             assertThat(client.rawWrite("POST", "/classes", Map.of("name", "Expired CSRF"),
@@ -95,6 +108,79 @@ class AccountsAndClassesTests {
             assertThat(client.get("/auth/me").status()).isEqualTo(401);
             assertThat(client.get("/classes").status()).isEqualTo(401);
         }
+    }
+
+    @Test
+    void parentRememberedLoginPersistsTheSessionAndLogoutDeletesIt() throws Exception {
+        String email = "remembered-parent@example.test";
+        users.saveAndFlush(new UserAccount(email, passwords.encode(PASSWORD), "Remembered parent", "PARENT"));
+        try (var client = new Browser()) {
+            var login = client.post("/auth/login", Map.of("email", email, "password", PASSWORD, "rememberMe", true));
+            assertThat(login.status()).isEqualTo(200);
+            assertThat(login.headers().allValues("Set-Cookie").toString()).contains("Max-Age=2592000", "HttpOnly", "SameSite=Lax");
+            String sessionId = new String(Base64.getDecoder().decode(client.sessionId()), StandardCharsets.UTF_8);
+            assertThat(jdbc.queryForObject("select max_inactive_interval from spring_session where session_id = ?", Integer.class, sessionId))
+                    .isEqualTo(2592000);
+            assertThat(client.get("/auth/me").data().path("email").stringValue()).isEqualTo(email);
+            assertThat(client.post("/auth/logout", Map.of()).headers().allValues("Set-Cookie").toString()).contains("Max-Age=0");
+            assertThat(jdbc.queryForObject("select count(*) from spring_session where session_id = ?", Integer.class, sessionId)).isZero();
+        }
+    }
+
+    @Test
+    void invalidSessionCookieDoesNotPreventStartingANewSession() throws Exception {
+        try (var client = new Browser()) {
+            var csrf = client.request(HttpRequest.newBuilder(client.uri("/auth/csrf"))
+                    .header("Cookie", "JSESSIONID=AAAA")
+                    .GET().build());
+            assertThat(csrf.status()).isEqualTo(200);
+            assertThat(csrf.headers().allValues("Set-Cookie").toString()).contains("JSESSIONID=");
+        }
+    }
+
+    @Test
+    void successfulLegacyLoginUpgradesItsHashWithoutChangingCredentials() throws Exception {
+        var oldEncoder = new Pbkdf2PasswordEncoder("", 16, 310000,
+                Pbkdf2PasswordEncoder.SecretKeyFactoryAlgorithm.PBKDF2WithHmacSHA256);
+        String oldHash = oldEncoder.encode(PASSWORD);
+        var teacher = users.saveAndFlush(new UserAccount(EMAIL, oldHash, "Legacy teacher", "TEACHER"));
+        try (var client = signedIn()) {
+            assertThat(client.get("/auth/me").status()).isEqualTo(200);
+            var upgraded = users.findById(teacher.getId()).orElseThrow();
+            assertThat(upgraded.getPasswordHash()).startsWith("{pbkdf2-sha256-600k}");
+            assertThat(passwords.matches(PASSWORD, upgraded.getPasswordHash())).isTrue();
+            assertThat(upgraded.getPasswordChangedAt()).isEqualTo(teacher.getPasswordChangedAt());
+            assertThat(upgraded.getCredentialVersion()).isEqualTo(teacher.getCredentialVersion());
+        }
+    }
+
+    @Test
+    void childModeUnlockRequiresTheParentPasswordAndGrantsNoAccountManagementProof() throws Exception {
+        String email = "unlock-parent@example.test";
+        users.saveAndFlush(new UserAccount(email, passwords.encode(PASSWORD), "Unlock parent", "PARENT"));
+        try (var parent = new Browser()) {
+            assertThat(parent.post("/auth/login", Map.of("email", email, "password", PASSWORD)).status()).isEqualTo(200);
+            assertThat(parent.post("/auth/child-mode/unlock", Map.of("password", "wrong-password")).status()).isEqualTo(401);
+            assertThat(parent.post("/auth/child-mode/unlock", Map.of("password", PASSWORD)).status()).isEqualTo(200);
+            assertThat(parent.get("/auth/methods").data().path("reauthenticated").booleanValue()).isFalse();
+        }
+    }
+
+    @Test
+    void childModeEmailCodeIsBoundToOneSessionAndCanBeConsumedOnlyOnce() {
+        String email = "unlock-email-" + UUID.randomUUID() + "@example.test";
+        var user = new UserAccount(email, null, "Email-only parent", "PARENT");
+        user.verifyEmail();
+        var parent = new UserPrincipal(users.saveAndFlush(user));
+        String sessionId = UUID.randomUUID().toString();
+        UUID challengeId = parentVerification.sendCode(parent, sessionId);
+        String code = readParentAccessCode(email);
+
+        assertThatThrownBy(() -> parentVerification.verifyCode(parent, UUID.randomUUID().toString(), challengeId, code))
+                .isInstanceOfSatisfying(ApiException.class, failure -> assertThat(failure.code()).isEqualTo("INVALID_CREDENTIALS"));
+        parentVerification.verifyCode(parent, sessionId, challengeId, code);
+        assertThatThrownBy(() -> parentVerification.verifyCode(parent, sessionId, challengeId, code))
+                .isInstanceOfSatisfying(ApiException.class, failure -> assertThat(failure.code()).isEqualTo("INVALID_CREDENTIALS"));
     }
 
     @Test
@@ -310,6 +396,19 @@ class AccountsAndClassesTests {
         catch (Exception exception) { throw new CompletionException(exception); }
     }
     private void seedTeacher() { users.saveAndFlush(new UserAccount(EMAIL, passwords.encode(PASSWORD), "Synthetic teacher", "TEACHER")); }
+    private String readParentAccessCode(String email) {
+        var code = Pattern.compile("Mã xác nhận của bạn là ([0-9]{8})");
+        URI uri = URI.create("http://127.0.0.1:18026/view/latest.txt?query="
+                + URLEncoder.encode("to:" + email, StandardCharsets.UTF_8));
+        try (var http = HttpClient.newHttpClient()) {
+            return await().atMost(Duration.ofSeconds(8)).until(() -> {
+                var response = http.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2)).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                var match = code.matcher(response.body());
+                return response.statusCode() == 200 && match.find() ? match.group(1) : null;
+            }, Objects::nonNull);
+        }
+    }
     private Map<String, String> setupInput(String key) { return Map.of("displayName", "Synthetic teacher", "email", EMAIL.toUpperCase(Locale.ROOT), "password", PASSWORD, "setupKey", key); }
     private Map<String, Long> version(JsonNode node) { return Map.of("version", node.path("version").longValue()); }
     private String id(JsonNode node) { return node.path("id").stringValue(); }

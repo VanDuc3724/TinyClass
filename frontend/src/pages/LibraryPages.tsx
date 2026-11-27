@@ -82,7 +82,10 @@ export function LibraryPage() {
           tab === "topics" ? (
             <button
               className="button button-primary"
-              onClick={() => setEditingTopic("new")}
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setEditingTopic("new");
+              }}
             >
               <Icon name="plus" />
               Thêm chủ đề
@@ -153,7 +156,10 @@ export function LibraryPage() {
                     </span>
                     <button
                       className="button button-small button-ghost"
-                      onClick={() => setEditingTopic(item)}
+                      onClick={(event) => {
+                        event.currentTarget.focus();
+                        setEditingTopic(item);
+                      }}
                     >
                       Sửa
                     </button>

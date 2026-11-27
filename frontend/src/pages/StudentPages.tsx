@@ -22,22 +22,15 @@ import {
 import { businessToday, dateLabel, instantDateLabel } from "../lib/format";
 import { api, query } from "../lib/api";
 import { useResource } from "../lib/hooks";
+import { useListFilters } from "../lib/useListFilters";
 import { useUnsavedChanges, useUnsavedLink } from "../lib/unsavedChanges";
 import type { Student, StudentClass } from "../lib/types";
 import GuardianPanel from "./GuardianPanel";
+import StudentDeletionRequests from "./StudentDeletionRequests";
 import FilterBar from "../components/FilterBar";
 
 export function StudentListPage() {
-  const [params, setParams] = useSearchParams();
-  const q = params.get("q") || "",
-    status = params.get("status") || "",
-    page = Math.max(0, Number(params.get("page")) || 0);
-  const [search, setSearch] = useState(q);
-  const [lastQuery, setLastQuery] = useState(q);
-  if (q !== lastQuery) {
-    setLastQuery(q);
-    setSearch(q);
-  }
+  const { q, status, page, search, setSearch, submitSearch, filter, reset } = useListFilters();
   const resource = useResource(
     useCallback(
       (signal) =>
@@ -48,9 +41,6 @@ export function StudentListPage() {
       [q, status, page],
     ),
   );
-  function filter(values: Record<string, string>) {
-    setParams({ q, status, ...values });
-  }
   return (
     <>
       <PageHeader
@@ -68,23 +58,15 @@ export function StudentListPage() {
         <FilterBar
           className="inside-panel"
           active={!!(q || status)}
-          onReset={() => {
-            setSearch("");
-            setParams({});
-          }}
+          onReset={reset}
         >
           <div className="field">
             <label htmlFor="student-search">Tìm học sinh</label>
-            <form
-              className="search-box"
-              onSubmit={(event) => {
-                event.preventDefault();
-                filter({ q: search, page: "0" });
-              }}
-            >
+            <form className="search-box" onSubmit={submitSearch}>
               <Icon name="search" />
               <input
                 id="student-search"
+                name="q"
                 value={search}
                 maxLength={150}
                 onChange={(event) => setSearch(event.target.value)}
@@ -176,10 +158,7 @@ export function StudentListPage() {
                     q || status ? (
                       <button
                         className="button button-ghost"
-                        onClick={() => {
-                          setSearch("");
-                          setParams({});
-                        }}
+                        onClick={reset}
                       >
                         Xóa bộ lọc
                       </button>
@@ -374,6 +353,7 @@ export function StudentDetailPage() {
         studentId={student.id}
         studentActive={student.status === "ACTIVE"}
       />
+      <StudentDeletionRequests key={student.id} child={student.id} />
       {action && (
         <ActionModal
           action={action}

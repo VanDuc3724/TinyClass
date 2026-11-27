@@ -43,8 +43,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () =>
       window.removeEventListener("tinyclass:session-expired", expire);
   }, []);
-  async function login(email: string, password: string) {
-    const value = await api.post<Account>("/auth/login", { email, password });
+  async function login(email: string, password: string, rememberMe = false) {
+    const value = await api.post<Account>("/auth/login", { email, password, rememberMe });
     generation.current++;
     clearCsrf();
     setAccount(value);

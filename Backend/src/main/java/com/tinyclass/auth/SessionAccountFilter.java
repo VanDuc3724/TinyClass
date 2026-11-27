@@ -12,9 +12,11 @@ import java.io.IOException;
 public class SessionAccountFilter extends OncePerRequestFilter {
     private final UserAccountRepository users;
     private final ApiErrorWriter errors;
-    public SessionAccountFilter(UserAccountRepository users, ApiErrorWriter errors) {
+    private final SessionLifetime lifetime;
+    public SessionAccountFilter(UserAccountRepository users, ApiErrorWriter errors, SessionLifetime lifetime) {
         this.users = users;
         this.errors = errors;
+        this.lifetime = lifetime;
     }
 
     @Override
@@ -23,7 +25,7 @@ public class SessionAccountFilter extends OncePerRequestFilter {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof UserPrincipal principal) {
             var account = users.findById(principal.id());
-            if (account.isEmpty() || !"ACTIVE".equals(account.get().getStatus())
+            if (lifetime.expired(request.getSession(false)) || account.isEmpty() || !"ACTIVE".equals(account.get().getStatus())
                     || !principal.role().equals(account.get().getRole())
                     || !java.util.Objects.equals(principal.passwordChangedAt(), account.get().getPasswordChangedAt())
                     || principal.credentialVersion() != account.get().getCredentialVersion()) {

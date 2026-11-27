@@ -1,6 +1,6 @@
 # TinyClass — Kiểm tra, nghiệm thu và phát hành
 
-Các trường hợp AC giữ nguyên mã ở [bộ nghiệm thu tổng quan](../01-mo-ta-he-thong.md#s13). Tài liệu này là kế hoạch kiểm tra, chưa phải báo cáo tất cả đã pass.
+Kế hoạch dùng mã AC trong [bộ nghiệm thu tổng quan](../01-mo-ta-he-thong.md#s13). Kết quả thực tế được ghi theo phiên bản và môi trường kiểm tra.
 
 ## 1. Bằng chứng nền tảng hiện tại
 
@@ -26,7 +26,7 @@ Các trường hợp AC giữ nguyên mã ở [bộ nghiệm thu tổng quan](..
 | Tổng quan/trải nghiệm | 12 HTTP test + 3 luồng UI mới: rỗng/tiến độ/tiếp tục, tổng lớn hơn Number.MAX_SAFE_INTEGER, paidAt tháng Việt Nam, filter trước page, đổi lớp/bé và rời/lưu trữ/thu hồi; preview có giới hạn, lỗi 503/404 và mobile 320/375px |
 | Drive/dịch vụ ngoài | Theo backlog; học bù tạm hoãn; SMTP nhà cung cấp thật chưa nghiệm thu |
 
-Bằng chứng mới nhất: [hiệu năng/giao diện](../verification/2026-11-04-performance.md), cùng [tổng quan](../verification/2026-11-03-dashboard.md), cùng [thông báo](../verification/2026-11-03-notifications.md), cùng [thanh toán](../verification/2026-11-03-payments.md), cùng [phiếu](../verification/2026-11-02-invoices.md), cùng [cấu hình](../verification/2026-11-02-tuition-settings.md), [nhận xét](../verification/2026-11-02-student-notes.md), [điểm danh](../verification/2026-11-02-attendance.md), [lịch](../verification/2026-11-02-schedule.md) và các mốc trước. Google thật/học bù tạm hoãn. Drive và vận hành thật chưa nghiệm thu; không coi toàn bộ 48 AC đã đạt.
+Báo cáo theo từng mốc lưu phiên bản và môi trường kiểm tra. [Hiệu năng/giao diện](../verification/2026-11-04-performance.md) · [Tổng quan](../verification/2026-11-03-dashboard.md) · [Thông báo](../verification/2026-11-03-notifications.md) · [Thanh toán](../verification/2026-11-03-payments.md) · [Phiếu](../verification/2026-11-02-invoices.md) · [Cấu hình học phí](../verification/2026-11-02-tuition-settings.md) · [Nhận xét](../verification/2026-11-02-student-notes.md) · [Điểm danh](../verification/2026-11-02-attendance.md) · [Lịch](../verification/2026-11-02-schedule.md) · [Góc chơi](../verification/2026-11-08-games.md).
 
 ## 2. Tầng kiểm tra phù hợp
 
@@ -61,6 +61,8 @@ Mỗi AC xuất hiện một lần trong bảng để kiểm tra độ bao phủ
 
 Các hành vi thông báo/dashboard bổ sung kiểm tra theo spec tương ứng dù chưa có AC riêng trong danh mục gốc: đúng người nhận, dedupe, cập nhật sau giao dịch và không lộ số tổng ngoài quyền.
 
+AC-25 vẫn cần kiểm tra buổi hủy và AC-40 vẫn cần kiểm tra quy tắc nghỉ, lập phí đồng thời và tính bất biến của phiếu đã phát hành. Ghi phần xếp lịch bù và tính phí gắn với học bù của hai AC này là hoãn. Kiểm tra thêm Góc chơi theo TC-029, gồm ba kiểu chơi, giao lớp/bé, kết quả, quyền tệp và quyền chơi khi khôi phục lớp hoặc chuyển thành viên đã hoàn thành về đang học. [Spec Góc chơi](../spec/07-games.md)
+
 ## 4. Bộ dữ liệu cần có
 
 Dùng [dữ liệu giả gốc](../01-mo-ta-he-thong.md#s12) và bổ sung trạng thái theo module:
@@ -69,10 +71,11 @@ Dùng [dữ liệu giả gốc](../01-mo-ta-he-thong.md#s12) và bổ sung trạ
 - Ba kiểu tài khoản: local, Google-only, đã liên kết cả hai; user khóa, identity/email trùng và lời mời sai/hết hạn.
 - Bài riêng và khóa dùng lại bài, ba cách hoàn thành, bài nháp/chưa mở, lần giao bị thu hồi, nhiều lượt sản phẩm.
 - LOCAL và Drive, cờ tải bật/tắt, lỗi kho/quota/reconnect; tệp sai loại/quá lớn/ngoài context.
-- Buổi thường, hủy, nghỉ có phép/chưa báo và bù sang kỳ khác; roster trước/sau rút lớp.
+- Buổi thường, hủy, nghỉ có phép/chưa báo và roster trước/sau rút lớp.
 - Ba cách tính phí, thỏa thuận giá khác nhau trong một lớp, phiếu trả từng phần/0 VND, thanh toán lặp/đồng thời/void.
+- Trò chơi thuộc cả ba kiểu, lớp lưu trữ rồi khôi phục, thành viên hoàn thành rồi tham gia lại và lần giao bị thu hồi.
 
-Fixture không chứa trẻ/tài khoản/token thật. Integration test dùng database/profile tách biệt. Chọn cách cấp PostgreSQL test khi triển khai TC-003, không mặc định mọi máy có Docker hoặc database thật sẵn.
+Fixture dùng hồ sơ trẻ giả và database/profile riêng. Nghiệm thu nhà cung cấp thật dùng tài khoản Google và hộp thư do người vận hành quản lý cho thử nghiệm.
 
 ## 5. Lệnh kiểm tra dự kiến
 
@@ -113,15 +116,24 @@ Trạng thái sau kiểm tra:
 
 Chỉ đánh dấu pass khi đã thực hiện và đạt. Case chưa có cấu hình Google/Drive/mail thật ghi “chưa kiểm tra tích hợp thật”, không đổi thành pass do unit test/mock qua.
 
-## 7. Điều kiện phát hành
+<a id="first-release"></a>
+## 7. Bản phát hành đầu
 
-- [ ] Phạm vi Q-09, chính sách học phí và quyền lịch sử đã chốt cho bản phát hành.
-- [ ] Các task trong phạm vi đã đạt điều kiện xong; AC tương ứng có kết quả và lỗi còn lại được xử lý/ghi rõ.
-- [ ] Frontend build/lint và backend verify đạt với môi trường đã ghi; migration chạy được từ database mới và nâng cấp.
-- [ ] Google login/Drive/email đúng môi trường, callback và secrets không lộ; user khóa/rời lớp/sai ID đều chặn đúng.
-- [ ] Kiểm tra số tiền, idempotency, đồng thời và nghỉ/bù không còn sai lệch.
-- [ ] Có volume/media bền vững, backup/restore thử, quota/health/log cần thiết và kết quả tải thử.
-- [ ] Có hướng dẫn dùng/vận hành, cách xử lý sự cố và phiên bản tài liệu khớp bản triển khai.
+Bản đầu gồm các tính năng hiện có, kể cả Góc chơi, cùng kho LOCAL, Google Drive cá nhân của giáo viên, đăng nhập Google thật và SMTP thật. Học bù được hoãn. Hoàn tất nghiệm thu dưới đây trước khi mở cho phụ huynh hoặc sử dụng dữ liệu thật. [Phạm vi sản phẩm](../spec/01-product.md) · [Các quyết định](../spec/06-decisions.md)
 
-Trạng thái hiện tại: TC-001–008 và TC-010/012/013/014/015/016/017/018/019/020/021/022/023/024/025 có bằng chứng theo phạm vi từng task; TC-009 có mã/kiểm tra thử nghiệm, cấu hình thật tạm hoãn. Các ô phát hành toàn sản phẩm vẫn để trống vì tích hợp thật, phạm vi và vận hành G4 chưa nghiệm thu.
+### Tích hợp và quyền
+
+- [ ] Chạy Google thật qua callback HTTPS và kiểm tra cookie phiên trong môi trường đích. Kiểm tra giáo viên liên kết và đăng nhập lại đúng tài khoản, phụ huynh nhận đúng lời mời, từ chối email sai, xử lý hủy đăng nhập và giữ nguyên tài khoản khi email trùng. Với email Google cần xác minh bổ sung, hoàn thành qua thư thật trước khi cấp quyền bé. Kiểm tra thêm mật khẩu, hủy liên kết và chặn hủy phương thức cuối cùng. Giữ thông tin xác thực tại backend. [Hướng dẫn Google](../07-google-login-local.md)
+- [ ] Kết nối Google Drive cá nhân bằng quyền lưu trữ riêng. Thử chọn LOCAL/Drive khi upload, đổi kho mặc định, xem/tải tệp theo quyền, kết nối lại, lỗi quota, thu hồi quyền và callback sai state. Đối chiếu tệp cũ, bản nháp và metadata sau mỗi tình huống. [TC-011](02-backlog.md#tc-011)
+- [ ] Nhận thư từ SMTP thật trong hộp thư thử. Mở liên kết HTTPS xác minh/gửi lại, đặt lại mật khẩu và thiết lập mật khẩu cho tài khoản Google-only. Đối chiếu hết hạn, dùng lại token và vô hiệu phiên khi đổi mật khẩu. Kiểm tra địa chỉ gửi, STARTTLS và cách ghi lỗi khi gửi thất bại. [Cấu hình production](../../README.md)
+- [ ] Chạy build/lint, verify, E2E và migration từ schema mới lẫn bản nâng cấp. Ghi kết quả từng AC trong phạm vi, kể cả quyền sau rời lớp/thu hồi/khôi phục, đúng khớp tệp và lịch sử, kết quả trò chơi, tiền học phí, gửi lặp và ghi đồng thời.
+
+### Tải, sao lưu và vòng đời dữ liệu
+
+- [ ] Tải thử quy mô ba tháng đầu với 3 lớp, 30 bé, 10 người xem đồng thời và 6 video 40 MiB mỗi tháng. Video gốc ước tính 240 MiB/tháng và 720 MiB trong ba tháng, trước khi tính tệp khác và bản sao lưu. Đo phát/Range qua hai kho, độ trễ p95 của API danh sách trong lúc phát, lỗi và mức sử dụng kết nối DB. Ghi cấu hình, dung lượng, lưu lượng và chi phí quan sát được. Ngân sách còn để ngỏ.
+- [ ] Thử restart/redeploy và phục hồi trên môi trường riêng. Khôi phục database chứa tệp LOCAL và phục hồi tệp Drive từ bản sao độc lập. Đối chiếu nội dung, tham chiếu, quyền và khóa cần thiết. Ghi thời gian phục hồi và lượng dữ liệu mất thực tế theo AC-33/41. Kiểm tra bản sao lưu cuốn chiếu 30 ngày.
+- [ ] Thử quy trình lưu 12 tháng kể từ khi bé rời lớp cuối cùng và giữ nhật ký vận hành 90 ngày. Dùng dữ liệu thử để kiểm tra bé còn ở lớp khác, hồ sơ và tệp đã đến hạn, tệp dùng chung, quyền sau xử lý và khôi phục từ bản sao lưu cũ. Ghi riêng cách lưu phiếu và khoản thu theo nghĩa vụ lưu chứng từ áp dụng.
+- [ ] Bàn giao quy trình triển khai, xử lý sự cố, khôi phục và vòng đời dữ liệu cùng hướng dẫn giáo viên/phụ huynh. Ghi phiên bản, môi trường, kết quả và người phụ trách vận hành.
+
+TC-009 có kết quả với OIDC thử nghiệm và TC-011 đã qua kiểm thử Drive giả lập. TC-026–028 còn nghiệm thu các tích hợp thật theo các điều kiện trên.
 

@@ -107,6 +107,7 @@ export interface GameResult {
 export interface GameRecipient {
   studentId: string;
   studentName: string;
+  accessStatus: "ACTIVE" | "PAUSED" | "REVOKED";
   revokedAt: string | null;
   revokeReason: string | null;
   attempts: number;

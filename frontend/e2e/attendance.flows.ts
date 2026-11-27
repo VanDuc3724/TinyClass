@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
+import { e2eConsent } from "./privacy-fixtures";
 import type { APIRequestContext, Page } from "@playwright/test";
 import type { AttendanceWorkspace } from "../src/lib/attendance";
 
@@ -110,7 +112,7 @@ export function registerAttendanceFlows(
   }) => {
     test.setTimeout(100_000);
     const runtime: string[] = [];
-    page.on("pageerror", (error) => runtime.push(error.message));
+    collectPageErrors(page, runtime);
     await login(page);
     let response = await write(page.request, "/classes", {
       name: "Lớp Mầm Tím (điểm danh demo)",
@@ -156,6 +158,7 @@ export function registerAttendanceFlows(
           (
             await write(parent.request, "/guardian-invitations/accept", {
               token,
+              consent: e2eConsent,
               relationshipLabel: "Gia đình",
             })
           ).status(),
@@ -395,10 +398,13 @@ export function registerAttendanceFlows(
       "Đã lưu kết quả điểm danh.",
     );
     await complete(page);
+    const profileResponse = await page.request.get(`/api/v1/students/${children[0]}`);
+    expect(profileResponse.ok()).toBeTruthy();
+    const { version, birthDate, preferredName, internalNote } = (await profileResponse.json()).data;
     let response = await write(
       page.request,
       `/students/${children[0]}`,
-      { fullName: "Bảo An đổi tên (điểm danh demo)", version: 0 },
+      { fullName: "Bảo An đổi tên (điểm danh demo)", version, birthDate, preferredName, internalNote },
       "PATCH",
     );
     expect(response.status()).toBe(200);

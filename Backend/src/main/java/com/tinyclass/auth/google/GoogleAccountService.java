@@ -45,7 +45,7 @@ public class GoogleAccountService {
             if (!found.active()) throw problem("GOOGLE_IDENTITY_UNLINKED", "Phương thức Google này đã được hủy liên kết.");
             found.seen(claims);
             record(user.getId(), "GOOGLE_LOGIN", found.getId(), trace);
-            return registeredResult(user, flow, trace);
+            return registeredResult(user, flow);
         }
         if (users.findByEmail(claims.email()).isPresent()) throw problem("ACCOUNT_LINK_REQUIRED",
                 "Email đã có tài khoản. Đăng nhập bằng phương thức đang có rồi liên kết Google trong trang Tài khoản.");
@@ -59,17 +59,12 @@ public class GoogleAccountService {
         var linked = identities.saveAndFlush(new AuthIdentity(user.getId(), claims));
         record(user.getId(), "GOOGLE_PARENT_REGISTERED", linked.getId(), trace);
         if (user.getEmailVerifiedAt() == null) recovery.issueVerification(user, flow.invitationToken());
-        return registeredResult(user, flow, trace);
+        return registeredResult(user, flow);
     }
 
-    private Resolved registeredResult(UserAccount user, GoogleFlow flow, String trace) {
-        if (flow.intent() == GoogleFlow.Intent.REGISTER) {
-            if (!"PARENT".equals(user.getRole())) throw problem("ACCESS_DENIED", "Tài khoản này không thể nhận lời mời phụ huynh.");
-            if (user.getEmailVerifiedAt() != null) {
-                var accepted = guardians.accept(user.getId(), new FamilyDtos.AcceptInput(flow.invitationToken(), null), trace);
-                return new Resolved(user, "/family/children/" + accepted.studentId());
-            }
-        }
+    private Resolved registeredResult(UserAccount user, GoogleFlow flow) {
+        if (flow.intent() == GoogleFlow.Intent.REGISTER && !"PARENT".equals(user.getRole()))
+            throw problem("ACCESS_DENIED", "Tài khoản này không thể nhận lời mời phụ huynh.");
         return new Resolved(user, flow.invitationToken() == null ? root(user) : "/invite#token=" + flow.invitationToken());
     }
 

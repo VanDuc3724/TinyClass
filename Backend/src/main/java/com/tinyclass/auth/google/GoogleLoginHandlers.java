@@ -22,8 +22,12 @@ public class GoogleLoginHandlers implements AuthenticationSuccessHandler, Authen
     private final RecentAuthentication recent;
     private final SecurityContextRepository contexts;
     private final AccountMailer urls;
-    public GoogleLoginHandlers(GoogleAccountService accounts, RecentAuthentication recent, SecurityContextRepository contexts, AccountMailer urls) {
+    private final SessionLifetime lifetime;
+    private final LoginAudit audit;
+    public GoogleLoginHandlers(GoogleAccountService accounts, RecentAuthentication recent,
+            SecurityContextRepository contexts, AccountMailer urls, SessionLifetime lifetime, LoginAudit audit) {
         this.accounts = accounts; this.recent = recent; this.contexts = contexts; this.urls = urls;
+        this.lifetime = lifetime; this.audit = audit;
     }
     public record Result(String status, String code, String nextPath, Instant createdAt) implements Serializable {}
     @Override
@@ -34,6 +38,9 @@ public class GoogleLoginHandlers implements AuthenticationSuccessHandler, Authen
             var mapped = accounts.resolve(GoogleClaims.from((OidcUser) authentication.getPrincipal()), flow,
                     previous == null ? null : (UserPrincipal) previous.getPrincipal(), (String) request.getAttribute(RequestIdFilter.ATTRIBUTE));
             var principal = new UserPrincipal(mapped.user()); principal.eraseCredentials();
+            if (flow.intent() == GoogleFlow.Intent.LOGIN || flow.intent() == GoogleFlow.Intent.REGISTER) {
+                lifetime.start(request.getSession(), principal, flow.intent() == GoogleFlow.Intent.LOGIN && flow.rememberMe());
+            }
             save(UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities()), request, response);
             if (flow.intent() == GoogleFlow.Intent.REAUTHENTICATE) recent.remember(request.getSession(), mapped.user());
             finish(request, response, new Result("SUCCESS", flow.intent().name(), mapped.nextPath(), Instant.now()));
@@ -49,6 +56,9 @@ public class GoogleLoginHandlers implements AuthenticationSuccessHandler, Authen
         fail(request, response, (GoogleFlow) request.getAttribute(GoogleFlowRequests.FLOW), code);
     }
     private void fail(HttpServletRequest request, HttpServletResponse response, GoogleFlow flow, String code) throws IOException {
+        if (flow != null && flow.intent() == GoogleFlow.Intent.LOGIN && !"GOOGLE_LOGIN_CANCELLED".equals(code)) {
+            audit.failed("GOOGLE", code, request);
+        }
         var previous = prior(request);
         boolean restore = previous != null && accounts.stillCurrent((UserPrincipal) previous.getPrincipal());
         save(restore ? previous : null, request, response);

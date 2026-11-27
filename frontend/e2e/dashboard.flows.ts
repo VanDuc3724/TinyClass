@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { e2eConsent } from "./privacy-fixtures";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 export function registerDashboardFlows(
@@ -226,6 +227,7 @@ export function registerDashboardFlows(
           (
             await write(parent.request, "/guardian-invitations/accept", {
               token,
+              consent: e2eConsent,
               relationshipLabel: "Gia đình",
             })
           ).status(),

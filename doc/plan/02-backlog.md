@@ -1,6 +1,8 @@
 # TinyClass — Backlog triển khai
 
-Đường dẫn hiện tại: [backend POM](../../Backend/pom.xml), [frontend package](../../frontend/package.json). TC-001–008 và TC-010/012/013/014/015/016/017/018/019/020/021/022/023/024/025 hoàn thành theo phạm vi từng task. Google thật và học bù tạm hoãn theo người dùng. Bằng chứng mới nhất ở [tổng quan](../verification/2026-11-03-dashboard.md); các mốc cũ giữ riêng. TC-026 còn phụ thuộc Google/Drive hoặc cần chốt lại phạm vi phát hành. Quy ước theo [README](README.md), mốc theo [roadmap](01-roadmap.md).
+TC-001–008 và TC-010/012/013/014/015/016/017/018/019/020/021/022/023/024/025/029 hoàn thành theo phạm vi từng task. Các báo cáo theo mốc ghi bằng chứng cho từng phần. [Backend POM](../../Backend/pom.xml), [frontend package](../../frontend/package.json), [tổng quan](../verification/2026-11-03-dashboard.md), [Góc chơi](../verification/2026-11-08-games.md), [quy ước backlog](README.md), [roadmap](01-roadmap.md).
+
+Bản phát hành đầu gồm kho LOCAL, Google Drive cá nhân của giáo viên, đăng nhập bằng Google, email tài khoản qua SMTP và Góc chơi của bé. Học bù tiếp tục tạm hoãn. Hoàn tất nghiệm thu tích hợp thật và phục hồi trước khi mở cho phụ huynh thật. [Nghiệm thu và bàn giao](#tc-026).
 
 Khi bắt đầu task, ghi quyết định Q liên quan. Khi hoàn thành, thêm lệnh/kiểm tra, kết quả, giới hạn và liên kết bằng chứng; không đổi DONE chỉ vì đã tạo file hoặc nút giao diện.
 
@@ -98,7 +100,7 @@ Khi bắt đầu task, ghi quyết định Q liên quan. Khi hoàn thành, thêm
 - Đầu ra: backend OIDC/state/nonce/callback/issuer-subject, collision/link/unlink/set-password, kiểm tra trạng thái; frontend nút Google và cài đặt phương thức. Tách cấu hình registration Google login khỏi Drive.
 - Hoàn thành khi: AC-42 đến AC-48 đạt theo phạm vi thực tế, Google-only không cần hash giả, không auto-merge email, callback không nâng role; tích hợp thật cần cấu hình OAuth hợp lệ ngoài mock.
 - Kết quả: V4/identity/credential version; OIDC PKCE/state/nonce/ID token; UI Google, phương thức/reauth/link/unlink/SET_PASSWORD. 57 test backend và 10 E2E đạt với provider OIDC có chữ ký, PostgreSQL và Mailpit test. [Bằng chứng/AC](../verification/2026-11-02-google.md).
-- Còn lại: cấu hình/nghiệm thu Google thật tạm hoãn theo yêu cầu người dùng 02/11/2026; hướng dẫn đã chuẩn bị. Giữ mã và kiểm tra thử nghiệm hiện có, tiếp tục các phần độc lập bằng email/mật khẩu.
+- Cấu hình OAuth client và callback ở môi trường nghiệm thu. Dùng tài khoản Google thật dành cho kiểm thử để xác minh đăng nhập, đăng ký qua lời mời, liên kết và hủy liên kết. Ghi kết quả tích hợp thật vào báo cáo TC-009 trước khi mở bản đầu. [Hướng dẫn cấu hình](../07-google-login-local.md).
 
 ## G2 — Học liệu và học ở nhà
 
@@ -115,11 +117,13 @@ Khi bắt đầu task, ghi quyết định Q liên quan. Khi hoàn thành, thêm
 <a id="tc-011"></a>
 ### TC-011 — Adapter Google Drive cá nhân
 
-- Trạng thái: TODO.
+- Trạng thái: Đã triển khai, chờ nghiệm thu với Google Drive.
 - Phụ thuộc: TC-010, TC-006.
 - Spec: [hai kho lưu](../spec/03-content-and-learning.md), Q-04, Q-07.
-- Đầu ra: backend OAuth Drive riêng, kết nối/default/disconnect/reconnect, token mã hóa, upload/read stream qua adapter; frontend cài đặt và chọn Drive khi upload, lỗi kết nối/dung lượng rõ ràng.
-- Hoàn thành khi: file riêng tư, không phát link công khai, đổi default không di chuyển file, mất kết nối không xóa metadata hoặc tự đổi kho; tích hợp được xác minh với Drive thử nghiệm được cấp quyền. Không bắt giáo viên dùng Google login để mới được kết nối Drive.
+- Thêm luồng OAuth Drive riêng cho giáo viên, dùng quyền `drive.file` cho thư mục và tệp do TinyClass tạo, mã hóa refresh token. Giữ đăng nhập bằng Google và kết nối Drive là hai thao tác độc lập.
+- Thêm adapter upload và đọc Range qua backend sau khi kiểm tra quyền, cùng giao diện kết nối, ngắt, kết nối lại và chọn kho mặc định. Giáo viên chọn kho khi tải lên. Bài nộp của phụ huynh dùng kho mặc định do giáo viên chọn.
+- Nghiệm thu trên tài khoản Drive cá nhân dành cho kiểm thử. Kiểm tra tệp riêng tư, quyền xem/tải theo ngữ cảnh, chọn kho cho tệp mới và đọc tệp cũ ở kho ban đầu sau khi đổi mặc định. Thử hết dung lượng, thu hồi quyền, OAuth callback sai `state` và kết nối lại đúng tài khoản. Khi gián đoạn, giữ metadata và báo lỗi tại kết nối đang dùng.
+- Kiểm thử `GoogleDriveStorageTests` đi qua OAuth riêng, trạng thái một lần, upload qua nhiều phần có gián đoạn, đọc Range, chọn kho, quota, thu hồi quyền, kết nối lại và ngắt kết nối với Drive giả lập. [Cấu hình vận hành](../../deploy/README.md#google-và-email).
 
 <a id="tc-012"></a>
 ### TC-012 — Chủ đề, bài và khóa
@@ -274,19 +278,20 @@ Khi bắt đầu task, ghi quyết định Q liên quan. Khi hoàn thành, thêm
 ### TC-026 — Kiểm thử các luồng và bất biến tích hợp
 
 - Trạng thái: TODO.
-- Phụ thuộc: TC-009, TC-011, TC-016, TC-018, TC-019, TC-023, TC-024, TC-025.
+- Phụ thuộc: TC-008, TC-009, TC-011, TC-016, TC-018, TC-019, TC-023, TC-024, TC-025, TC-029.
 - Spec: các mục acceptance trong bộ spec; [kế hoạch kiểm tra](03-validation-and-release.md).
-- Đầu ra: kiểm tra đơn vị/tích hợp/E2E phù hợp, dữ liệu giả và báo cáo ánh xạ AC; xử lý các lỗi trước phát hành. Xác minh Google/Drive/email thực tế riêng mock.
-- Hoàn thành khi: các case nằm trong phạm vi phát hành đạt với bằng chứng; không có lỗi quyền/tiền/mất dữ liệu chưa xử lý; kiểm tra lại có mục đích sau những thay đổi liên quan.
+- Chạy kiểm tra đơn vị, tích hợp và E2E theo phạm vi bản đầu. Dùng dữ liệu giả và báo cáo ánh xạ AC, gồm luồng LOCAL/Drive, giao bài và nộp bài, quyền theo bé, Góc chơi, học phí và lịch sử.
+- Ghi bằng chứng riêng cho đăng nhập Google thật, upload, đọc và kết nối lại trên Drive thật, cùng thư xác minh, đặt lại và thiết lập mật khẩu qua SMTP thật. Giáo viên chia sẻ liên kết mời do TinyClass tạo. Dùng tài khoản kiểm thử trước khi mời phụ huynh thật. Chốt kết quả các AC trong phạm vi và xử lý lỗi quyền, số tiền hoặc mất dữ liệu trước khi nghiệm thu.
 
 <a id="tc-027"></a>
 ### TC-027 — Cấu hình triển khai và phục hồi
 
 - Trạng thái: TODO.
-- Phụ thuộc: TC-026.
+- Chuẩn bị môi trường nghiệm thu song song với TC-011 và TC-026. Hoàn tất TC-027 sau khi có kết quả tích hợp TC-026.
 - Spec: [chất lượng/vận hành](../spec/05-data-api-and-quality.md), Q-04, Q-05, Q-07, Q-08.
-- Đầu ra: cấu hình môi trường đích, HTTPS/cookie/proxy, OAuth redirects/email, database, LOCAL volume/Drive, quota, log/health và backup database + media + khóa cần thiết; thử phục hồi trên môi trường phù hợp.
-- Hoàn thành khi: restart/redeploy không mất file, phục hồi nhất quán theo AC-33/41, có kết quả tải thử trên quy mô đã chốt và ghi RPO/RTO thực tế; không dùng số mục tiêu thay kết quả đo.
+- Chuẩn bị môi trường đích với HTTPS, cookie, proxy, callback Google, SMTP, PostgreSQL, Drive, quota, health và log. Thử khởi động lại, triển khai lại, nâng cấp và khôi phục nhất quán theo AC-33/41, gồm PostgreSQL với byte LOCAL, tệp trên Drive và khóa giải mã cần thiết. Ghi RPO/RTO đo được.
+- Đo tải và dung lượng theo pilot 3 tháng với 3 lớp, tổng 30 bé, 10 người xem đồng thời và 6 video mỗi tháng, trung bình 40 MiB mỗi video. Ngân sách vận hành hiện chưa chốt.
+- Thiết lập và kiểm tra thời hạn lưu dữ liệu bé trên cả hai kho trong 12 tháng kể từ khi bé rời lớp cuối cùng, log vận hành trong 90 ngày và bản sao lưu cuốn chiếu trong 30 ngày. Theo dõi thời hạn lưu hồ sơ học phí theo chính sách riêng.
 
 <a id="tc-028"></a>
 ### TC-028 — Hướng dẫn và bàn giao bản phát hành
@@ -294,8 +299,8 @@ Khi bắt đầu task, ghi quyết định Q liên quan. Khi hoàn thành, thêm
 - Trạng thái: TODO.
 - Phụ thuộc: TC-026, TC-027.
 - Spec: [phạm vi sản phẩm](../spec/01-product.md), Q-09.
-- Đầu ra: hướng dẫn giáo viên/phụ huynh, hướng dẫn vận hành/build/migration/backup, bản ghi phiên bản, các giới hạn và quyết định cuối cùng; cập nhật spec/plan theo hành vi đã nghiệm thu.
-- Hoàn thành khi: người dùng thử được các luồng bàn giao, phạm vi phát hành đối chiếu từng mục, mọi task DONE có bằng chứng và việc còn lại có backlog rõ ràng.
+- Bàn giao hướng dẫn giáo viên và phụ huynh, gồm thao tác tài khoản, hai kho lưu và Góc chơi. Ghi cách triển khai, nâng cấp, sao lưu, khôi phục, thời hạn lưu và các giới hạn pilot. Cập nhật spec, plan và ghi chú phiên bản theo hành vi đã nghiệm thu.
+- Trước khi mở cho phụ huynh thật, đối chiếu phạm vi bản đầu với bằng chứng TC-026 và TC-027, thử các luồng bàn giao và ghi học bù vào phần việc hoãn. Mọi task DONE cần có bằng chứng tương ứng.
 
 ## G5 — Góc chơi được người dùng duyệt ngày 08/11/2026
 

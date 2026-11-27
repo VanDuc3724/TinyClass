@@ -1,0 +1,94 @@
+name: Verify TinyClass
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  TINYCLASS_DB_PASSWORD: ci-development-only
+  TINYCLASS_TEST_DB_PASSWORD: ci-test-only
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: docker compose --profile test up -d --wait postgres postgres-test mailpit-test
+      - run: mvn -B verify
+        working-directory: Backend
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: backend-test-reports
+          path: Backend/target/surefire-reports/
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      TINYCLASS_E2E_BROWSER: ${{ matrix.browser }}
+      TINYCLASS_E2E_USE_SYSTEM_MAVEN: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: docker compose --profile test up -d --wait postgres-test mailpit-test
+      - run: mvn -B test-compile
+        working-directory: Backend
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps "$TINYCLASS_E2E_BROWSER"
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-results-${{ matrix.browser }}
+          path: frontend/test-results/

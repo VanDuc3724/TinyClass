@@ -25,15 +25,17 @@ public class GuardianService {
     private final LearningClassRepository classes;
     private final AuditEventRepository audit;
     private final AccountMailer mailer;
+    private final ChildPrivacyService privacy;
     private final long ttlHours;
     @PersistenceContext private EntityManager entityManager;
 
     public GuardianService(StudentRepository students, UserAccountRepository users,
             GuardianInvitationRepository invitations, StudentGuardianRepository guardians,
             EnrollmentRepository enrollments, LearningClassRepository classes, AuditEventRepository audit,
-            AccountMailer mailer, @Value("${tinyclass.invitations.ttl-hours:48}") long ttlHours) {
+            AccountMailer mailer, ChildPrivacyService privacy, @Value("${tinyclass.invitations.ttl-hours:48}") long ttlHours) {
         this.students = students; this.users = users; this.invitations = invitations; this.guardians = guardians;
         this.enrollments = enrollments; this.classes = classes; this.audit = audit; this.mailer = mailer;
+        this.privacy = privacy;
         if (ttlHours < 1 || ttlHours > 720) throw new IllegalArgumentException("Invitation TTL must be 1..720 hours");
         this.ttlHours = ttlHours;
     }
@@ -79,6 +81,14 @@ public class GuardianService {
         validatePending(invitation, student, email);
     }
 
+    public ChildPrivacyService.Notice invitationNotice(UUID actor, String raw) {
+        var parent = verifiedParent(actor);
+        var invitation = invitationByRaw(raw);
+        var student = students.findByIdAndTeacherId(invitation.getStudentId(), invitation.getTeacherId()).orElseThrow(GuardianService::missing);
+        validatePending(invitation, student, parent.getEmail());
+        return privacy.notice(student);
+    }
+
     @Transactional
     public AcceptedView accept(UUID actor, AcceptInput input, String trace) {
         var invitation = invitationByRaw(input.token());
@@ -91,6 +101,7 @@ public class GuardianService {
         if (link == null) link = new StudentGuardian(student.getId(), actor, label);
         else if (!"ACTIVE".equals(link.getStatus())) link.activate(label);
         link = guardians.saveAndFlush(link);
+        privacy.record(student, link.getId(), input.consent());
         invitation.accept(actor);
         record(actor, "GUARDIAN_INVITATION_ACCEPTED", "STUDENT_GUARDIAN", link.getId(),
                 Map.of("studentId", student.getId().toString(), "invitationId", invitation.getId().toString(), "status", "ACTIVE"), null, trace);

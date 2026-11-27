@@ -1,0 +1,12 @@
+{
+  "name": "tinyclass-openapi-generator",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "generate": "openapi-typescript http://127.0.0.1:8080/v3/api-docs --alphabetize --output ../../src/generated/api-schema.d.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

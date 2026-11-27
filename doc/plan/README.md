@@ -1,6 +1,6 @@
 # TinyClass — Kế hoạch triển khai
 
-Ngày lập/cập nhật: 03/11/2026. TC-001–008 và TC-010/012/013/014/015/016/017/018/019/020/021/022/023/024/025 đã hoàn thành theo phạm vi từng task. Cấu hình Google thật tạm hoãn theo yêu cầu; TC-009 giữ phần mã/kiểm thử đã có. Xem [báo cáo tổng quan](../verification/2026-11-03-dashboard.md), [spec](../spec/README.md) và [tổng quan](../01-mo-ta-he-thong.md).
+Mốc tổng quan TC-025 hoàn thành ngày 03/11/2026. Ngày 18/11/2026, người dùng chốt phạm vi bản đầu và quy mô ba tháng đầu. [Báo cáo tổng quan](../verification/2026-11-03-dashboard.md) · [Quyết định phát hành](../spec/06-decisions.md#release-01) · [Spec](../spec/README.md)
 
 | Tài liệu | Dùng để làm gì |
 |---|---|
@@ -20,7 +20,7 @@ Ngày lập/cập nhật: 03/11/2026. TC-001–008 và TC-010/012/013/014/015/01
 
 ## Cách dùng
 
-1. TC-017 lịch, TC-018 điểm danh, TC-019 nhận xét/hành trình, TC-020 điều kiện, TC-021 phiếu, TC-022/023 ghi thu/void, TC-024 thông báo và TC-025 tổng quan đã DONE. Google thật và học bù tạm hoãn; kho LOCAL không cần Google. TC-011 Drive vẫn riêng, chưa triển khai adapter kết nối. G4 cần chốt phạm vi và các phụ thuộc còn thiếu; không tự đánh dấu TC-026 READY.
+1. TC-017 đến TC-025 và Góc chơi TC-029 đã hoàn thành theo từng mốc. TC-011 đã qua kiểm thử Drive giả lập. Bản đầu cần nghiệm thu Google, Drive và SMTP thật trước khi mở cho phụ huynh. Học bù tiếp tục tạm hoãn. [Checklist G4](03-validation-and-release.md#first-release)
 2. Đọc spec liên quan và những quyết định cần chốt cho task; tiếp tục phần độc lập nếu một cấu hình ngoài chưa có.
 3. Khi thực hiện, cập nhật trạng thái, quyết định áp dụng và bằng chứng kiểm tra ngay tại task hoặc báo cáo được liên kết từ task.
 4. Hoàn thành từng luồng frontend–API–database rồi mới đánh dấu DONE, theo phạm vi cụ thể của task.

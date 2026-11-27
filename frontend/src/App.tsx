@@ -97,6 +97,7 @@ const ResetPasswordPage = lazyPage(
 const PasswordSetupPage = lazy(() => import("./pages/PasswordSetupPage"));
 const GoogleResultPage = lazy(() => import("./pages/GoogleResultPage"));
 const AccountMethodsPanel = lazy(() => import("./pages/AccountMethodsPanel"));
+const ParentNotificationPreferencesPanel = lazy(() => import("./pages/ParentNotificationPreferencesPanel"));
 const AccountStoragePanel = lazy(() => import("./pages/AccountStoragePanel"));
 const FamilyHomePage = lazyPage(
   () => import("./pages/FamilyPages"),
@@ -237,6 +238,9 @@ function AccountPage() {
       <nav className="settings-links" aria-label="Nhóm cài đặt">
         <a href="#profile">Hồ sơ</a>
         <a href="#sign-in-methods">Phương thức đăng nhập</a>
+        {account!.role === "PARENT" && account!.emailVerifiedAt && (
+          <a href="#notification-email">Thông báo qua email</a>
+        )}
         {account!.role === "TEACHER" && <a href="#storage">Lưu trữ</a>}
       </nav>
       <section id="profile" className="panel details-panel">
@@ -265,6 +269,7 @@ function AccountPage() {
       <div id="sign-in-methods">
         <AccountMethodsPanel />
       </div>
+      {account!.role === "PARENT" && account!.emailVerifiedAt && <ParentNotificationPreferencesPanel />}
       {account!.role === "TEACHER" && <AccountStoragePanel />}
       {!account!.emailVerifiedAt && (
         <section className="panel family-verification">

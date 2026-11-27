@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { useBeforeUnload, useResource } from "../lib/hooks";
@@ -219,7 +220,8 @@ function Player({
       if (alive.current) setBusy(false);
     }
   }
-  function requestRestart() {
+  function requestRestart(event: MouseEvent<HTMLButtonElement>) {
+    event.currentTarget.focus();
     setAction({
       title: "Bắt đầu lại?",
       description: kidMode
@@ -608,9 +610,9 @@ function Player({
                         <button
                           className="button button-ghost"
                           disabled={busy || pending}
-                           onClick={requestRestart}
+                          onClick={requestRestart}
                         >
-                           <Icon name="refresh" /> Bắt đầu lại
+                          <Icon name="refresh" /> Bắt đầu lại
                         </button>
                       </div>
                       <p className="muted">
@@ -642,7 +644,7 @@ function Player({
                         <button
                           className="button button-ghost"
                           disabled={busy || pending}
-                           onClick={requestRestart}
+                          onClick={requestRestart}
                         >
                           Bắt đầu lại
                         </button>

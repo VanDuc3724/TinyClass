@@ -49,21 +49,21 @@ class LocalStorageTests {
             var bytes=b.binaryGet("/files/"+id+"/content",Map.of());
             assertThat(bytes.statusCode()).isEqualTo(200); assertThat(bytes.body()).isEqualTo(PNG);
             assertThat(bytes.headers().firstValue("Content-Disposition").orElse("")).startsWith("inline;");
-            assertThat(bytes.headers().firstValue("Cache-Control")).hasValue("private, no-store");
+            assertThat(bytes.headers().firstValue("Cache-Control")).hasValue("private, no-cache");
             String etag=bytes.headers().firstValue("ETag").orElseThrow();
             assertThat(etag).isEqualTo("\""+HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(PNG))+"\"");
             var cached=b.binaryGet("/files/"+id+"/content",Map.of("If-None-Match",etag));
             assertThat(cached.statusCode()).isEqualTo(304); assertThat(cached.body()).isEmpty();
-            assertThat(cached.headers().firstValue("Cache-Control")).hasValue("private, no-store");
+            assertThat(cached.headers().firstValue("Cache-Control")).hasValue("private, no-cache");
             assertThat(b.binaryGet("/files/"+id+"/content",Map.of("If-None-Match","\"stale\"")).statusCode()).isEqualTo(200);
             var range=b.binaryGet("/files/"+id+"/content",Map.of("Range","bytes=5-12"));
             assertThat(range.statusCode()).isEqualTo(206); assertThat(range.body()).isEqualTo(Arrays.copyOfRange(PNG,5,13));
             assertThat(range.headers().firstValue("Content-Range").orElse("")).isEqualTo("bytes 5-12/"+PNG.length);
-            assertThat(range.headers().firstValue("Cache-Control")).hasValue("private, no-store");
+            assertThat(range.headers().firstValue("Cache-Control")).hasValue("private, no-cache");
             assertThat(b.binaryGet("/files/"+id+"/content",Map.of("Range","bytes=9999-")).statusCode()).isEqualTo(416);
             var download=b.binaryGet("/files/"+id+"/download",Map.of());
             assertThat(download.headers().firstValue("Content-Disposition").orElse("")).startsWith("attachment;");
-            assertThat(download.headers().firstValue("Cache-Control")).hasValue("private, no-store");
+            assertThat(download.headers().firstValue("Cache-Control")).hasValue("private, no-cache");
             assertThat(jdbc.queryForList("select octet_length(data) from file_chunks where file_id=?",Integer.class,UUID.fromString(id))).containsExactly(PNG.length);
             assertThat(b.get("/files").data().size()).isEqualTo(1);
         }
@@ -80,6 +80,43 @@ class LocalStorageTests {
             assertThat(across.statusCode()).isEqualTo(206); assertThat(across.body()).isEqualTo(Arrays.copyOfRange(pdf,chunk-10,chunk+10));
             var tail=b.binaryGet("/files/"+id+"/content",Map.of("Range","bytes=-100"));
             assertThat(tail.statusCode()).isEqualTo(206); assertThat(tail.body()).isEqualTo(Arrays.copyOfRange(pdf,pdf.length-100,pdf.length));
+        }
+    }
+    @Test void teacherDeletionFreesLocalQuotaAndRecordsAnIdempotentJournalEntry() throws Exception {
+        try (var teacher = teacher(); var anonymous = browser()) {
+            var uploaded = upload(teacher, "delete-me.png", "image/png", PNG).data();
+            UUID id = UUID.fromString(uploaded.path("id").stringValue());
+            long version = uploaded.path("version").longValue();
+            String path = "/files/" + id;
+            assertThat(anonymous.write("DELETE", path + "?version=" + version, null, true).status()).isEqualTo(401);
+            assertThat(teacher.write("DELETE", path + "?version=" + version, null, false).status()).isEqualTo(403);
+            assertThat(teacher.write("DELETE", path + "?version=" + (version + 1), null, true).status()).isEqualTo(409);
+            assertThat(teacher.write("DELETE", path + "?version=" + version, null, true).status()).isEqualTo(200);
+            assertThat(teacher.write("DELETE", path + "?version=" + version, null, true).status()).isEqualTo(200);
+            assertThat(teacher.get(path).status()).isEqualTo(404);
+            assertThat(teacher.binaryGet(path + "/content", Map.of()).statusCode()).isEqualTo(404);
+            assertThat(teacher.get("/files").data().size()).isZero();
+            assertThat(teacher.get("/storage-connections").data().get(0).path("usedBytes").longValue()).isZero();
+            assertThat(jdbc.queryForObject("select count(*) from file_chunks where file_id=?", Integer.class, id)).isZero();
+            assertThat(jdbc.queryForObject("select provider from file_deletion_journal where file_id=?", String.class, id)).isEqualTo("LOCAL");
+            assertThat(jdbc.queryForObject("select count(*) from audit_events where action='FILE_DELETED' and entity_id=?", Integer.class, id)).isOne();
+        }
+    }
+
+    @Test void deletionCannotRemoveAFileReferencedInsideGameContent() throws Exception {
+        try (var teacher = teacher()) {
+            UUID owner = users.findByEmail(EMAIL).orElseThrow().getId();
+            var uploaded = upload(teacher, "game-image.png", "image/png", PNG).data();
+            String id = uploaded.path("id").stringValue();
+            String content = json.writeValueAsString(Map.of("pairs", List.of(Map.of("left", Map.of("imageFileId", id)))));
+            jdbc.update("""
+                    insert into learning_games(id,teacher_id,title,game_type,content,client_request_id,request_hash)
+                    values (?,?,'Existing game','MATCH',?::jsonb,?,?)
+                    """, UUID.randomUUID(), owner, content, UUID.randomUUID(), "a".repeat(64));
+            var rejected = teacher.write("DELETE", "/files/" + id + "?version=" + uploaded.path("version").longValue(), null, true);
+            assertThat(rejected.status()).isEqualTo(409);
+            assertThat(rejected.body().path("code").stringValue()).isEqualTo("FILE_IN_USE");
+            assertThat(teacher.binaryGet("/files/" + id + "/content", Map.of()).body()).isEqualTo(PNG);
         }
     }
     @Test void legacyUploadsAreImportedOnlyFromServerKeysWithMatchingBytes(@TempDir Path temp) throws Exception {

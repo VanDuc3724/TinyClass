@@ -5,7 +5,9 @@ Phiên bản tài liệu: **0.20 — Góc chơi của bé**<br>
 Ngày cập nhật: **09/11/2026**, múi giờ nghiệp vụ **Asia/Ho_Chi_Minh**<br>
 Đối tượng sử dụng: **một giáo viên cá nhân dạy trẻ mầm non tại nhà**.
 
-Tài liệu mô tả sản phẩm mục tiêu. Các module đã có gồm tài khoản/lớp/gia đình/email, LOCAL, thư viện/giao bài, sản phẩm/phản hồi, lịch dạy/điểm danh, nhận xét/hành trình V11, điều kiện học phí V12, preview/phiếu/giữ buổi V13–V15 sổ ghi thu V16, bảng tin/cập nhật V17 và tổng quan cô/gia đình TC-025 (không migration mới). Xem [cấu hình](13-cau-hinh-hoc-phi.md), [phiếu](14-phieu-hoc-phi.md), [thanh toán](15-thanh-toan.md), [thông báo](16-thong-bao-va-cap-nhat.md), [tổng quan](17-tong-quan-va-trai-nghiem.md), [spec](spec/README.md) và [backlog](plan/02-backlog.md). Google thật tiếp tục tạm hoãn. **Người dùng xác nhận tạm thời chưa cần học bù ngày 02/11/2026**; mô hình bù từng bé trong các đề xuất cũ chưa chốt. Drive chưa triển khai; thông báo trong ứng dụng đã có, gửi nghiệp vụ qua email/SMS chưa bật.
+Tài liệu mô tả sản phẩm mục tiêu. Các module đã có gồm tài khoản, lớp và gia đình, kho LOCAL, học liệu và giao bài, sản phẩm và phản hồi, lịch, điểm danh, nhận xét, học phí, thông báo, tổng quan và Góc chơi. Xem [cấu hình](13-cau-hinh-hoc-phi.md), [phiếu](14-phieu-hoc-phi.md), [thanh toán](15-thanh-toan.md), [thông báo](16-thong-bao-va-cap-nhat.md), [tổng quan](17-tong-quan-va-trai-nghiem.md) và [spec](spec/README.md).
+
+Bản đầu gồm Google login và SMTP với nhà cung cấp thật, cùng Google Drive cá nhân. TC-011 còn chờ triển khai và các tích hợp thật còn chờ nghiệm thu. Học bù tiếp tục tạm hoãn theo xác nhận ngày 02/11/2026. [Phạm vi đã chốt](spec/06-decisions.md#release-01) · [Backlog](plan/02-backlog.md)
 
 Điểm vào tài liệu: [README](README.md). Đặc tả theo module nằm trong [spec/](spec/README.md); lộ trình, công việc và kế hoạch nghiệm thu nằm trong [plan/](plan/README.md). Tài liệu hiện tại giữ schema/API/AC tổng quan để các phần cùng đối chiếu.
 
@@ -188,10 +190,10 @@ Quy ước: **P0** là luồng cốt lõi để giáo viên chia sẻ bài cho g
 | FR-16 | Học phí | Chọn cách tính/thu theo lớp và bé; lập phiếu từ thỏa thuận hoặc gợi ý điểm danh; duyệt, ghi thu và xem số còn lại. | P1 |
 | FR-17 | Thông báo | Đăng thông báo cho lớp; thông báo trong hệ thống về bài mới, đổi lịch và phản hồi. | P1 |
 | FR-18 | Tổng quan | Hiển thị lịch hôm nay, việc cần xem, bài mới và khoản phí theo đúng vai trò. | P0/P1 theo module |
-| FR-19 | Trò chơi | Chọn hình, ghép màu, nghe rồi chọn đáp án. | P2 |
+| FR-19 | Trò chơi | Chọn hình đúng, ghép cặp và lật thẻ ghi nhớ theo TC-029. | Bản đầu |
 | FR-20 | Tích hợp | Thanh toán trực tuyến, tự động gửi qua dịch vụ bên ngoài, học trực tuyến trực tiếp. | P2 |
 
-Phạm vi phát hành đầu **đề xuất** gồm P0 và mức cơ bản của P1: tài khoản, lớp/học sinh, học liệu/khóa, giao bài/phản hồi, lịch, điểm danh, nhận xét, học phí và thông báo trong ứng dụng. P0/P1 chỉ thứ tự phát triển; P1 được làm tiếp trước khi phát hành đủ phạm vi này. Trò chơi, thanh toán trực tuyến, nhúng nguồn video ngoài và tự động gửi qua dịch vụ nhắn tin thuộc mở rộng P2. Các module P1 có thể được triển khai sau mà không thay đổi mô hình lớp/học sinh/nội dung của P0.
+Bản đầu gồm các module hiện có, hai kho LOCAL và Drive cá nhân, Google login và SMTP thật theo Q-09. Học bù tạm hoãn. Thanh toán trực tuyến, nhúng video ngoài và gửi tự động qua dịch vụ nhắn tin thuộc hướng mở rộng. [Phạm vi sản phẩm](spec/01-product.md#release-scope)
 
 <a id="s04"></a>
 ## 4. Người dùng và phân quyền
@@ -1069,19 +1071,20 @@ Các giá trị dưới đây đã áp dụng cho LOCAL; cần đối chiếu h�
 - Production chạy HTTPS. Các thông báo lỗi cho client không chứa stack trace hoặc cấu hình hạ tầng.
 - Giới hạn tần suất theo tài khoản/nguồn yêu cầu ở đăng nhập, nhận lời mời, xác minh và khôi phục; ngưỡng cụ thể là cấu hình triển khai.
 
-### 11.4. Quy mô và mục tiêu chất lượng đề xuất
+### 11.4. Quy mô ba tháng đầu và mục tiêu chất lượng
 
-| Nội dung | Mốc tham chiếu để thiết kế/kiểm thử |
+| Nội dung | Mốc dùng cho phát hành và tải thử |
 |---|---|
 | Giáo viên | 1 chủ hệ thống |
-| Quy mô dữ liệu ban đầu | Tối đa 20 lớp, 300 hồ sơ bé, 600 tài khoản phụ huynh để làm bộ tải thử |
-| Đồng thời | 20 người dùng hoạt động, cần xác nhận bằng số thực tế |
+| Quy mô ba tháng đầu | 3 lớp, 30 bé |
+| Xem đồng thời | 10 người |
+| Video mới | 6 video/tháng × 40 MiB/video, khoảng 720 MiB trong ba tháng |
 | API danh sách thông thường | Mục tiêu p95 dưới 2 giây trên bộ dữ liệu tham chiếu và hạ tầng đã thống nhất; không gồm upload/video |
 | Phân trang | Không tải toàn bộ kho bài, lịch sử học tập hay sản phẩm trong một yêu cầu |
 | Giao diện | Hoạt động từ chiều rộng 360 px; kiểm tra trình duyệt desktop và điện thoại mục tiêu |
 | Tính đúng dữ liệu | Không lộ hồ sơ trẻ khác, không nhân đôi lần giao/khoản thu khi gửi lặp, không mất lịch sử đã lưu |
 
-Các mốc trên là mục tiêu kiểm thử, không phải kết quả đo hoặc giới hạn kinh doanh đã được xác nhận. Khối lượng tệp và băng thông video phải ước lượng riêng: số video × dung lượng trung bình; số lượt phát × lượng dữ liệu phát trung bình.
+Quy mô ba tháng đầu dùng để lập tải thử. Mốc cũ 20 lớp, 300 bé, 600 tài khoản gia đình và 20 người hoạt động đồng thời dùng tham chiếu cho tải mở rộng. Cần đo dung lượng PostgreSQL, bài nộp, tệp khác, băng thông xem video và backup trên môi trường thử. [Q-05](spec/06-decisions.md#release-01)
 
 ### 11.5. Cấu hình và môi trường cần chuẩn bị
 
@@ -1109,7 +1112,7 @@ Các môi trường dự kiến: `local`, `test`, `production`. Dữ liệu demo
 - Sao lưu phải có cả dữ liệu và tệp tham chiếu hoặc cách phục hồi tệp; kiểm tra khôi phục thử trước khi đưa dữ liệu thật vào sử dụng. Với LOCAL, backup database đã gồm byte tệp nên cần đủ chỗ và thời gian cho bản sao lớn; với Drive, folder đang hoạt động cũng không tự được xem là bản sao lưu độc lập. Cần lưu phương án phục hồi tệp bị xóa và token/khóa mã hóa theo đúng nơi lưu đã chọn.
 - Có kiểm tra tình trạng backend/database, log lỗi có request ID, cảnh báo khi kho tệp gần đầy hoặc upload lỗi nhiều.
 - Chỉ công bố endpoint sức khỏe tối thiểu cho bên ngoài; thông tin chẩn đoán và cấu hình thuộc quyền vận hành.
-- Chốt thời hạn lưu bản sao lưu, hồ sơ đã nghỉ học, sản phẩm và nhật ký cùng chủ hệ thống. Các mốc lưu trữ chưa được xem là đã xác nhận ở phiên bản 0.8.
+- Thời hạn Q-08 đã chốt. Lưu lịch sử học tập và tệp của bé 12 tháng sau khi rời lớp cuối cùng, log vận hành 90 ngày và backup luân phiên 30 ngày. Kiểm tra cách xử lý dữ liệu hết hạn sau khôi phục. Chứng từ học phí theo nghĩa vụ áp dụng. [Q-08](spec/06-decisions.md#release-01)
 
 <a id="s12"></a>
 ## 12. Dữ liệu cần chuẩn bị và bộ dữ liệu minh họa
@@ -1236,17 +1239,17 @@ Kiểm thử phù hợp khi code: unit test cho trạng thái/tính tiền/tiế
 
 Các mục này giữ bản thiết kế trung thực với thông tin hiện có. Chúng được ghi thành quyết định để review, không xem các đề xuất trong tài liệu là đã được người dùng duyệt.
 
-| Mã | Quyết định | Trạng thái và đề xuất trong bản 0.19 | Thời điểm cần chốt |
+| Mã | Quyết định | Trạng thái | Việc còn lại |
 |---|---|---|---|
 | Q-01 | Database và cách quản lý schema | PostgreSQL/Flyway/JPA local/test, V1–V17 schema rỗng và nâng V1/V7/V8/V9/V10/V11/V12/V15/V16 có dữ liệu đạt. V17 giữ khoản thu/version/note, không gửi bù cập nhật cũ | Trước migration nghiệp vụ mới |
 | Q-02 | Cơ chế phiên và liên kết tài khoản | Setup/session/CSRF/PBKDF2, gia đình/email, OIDC issuer-subject, link/unlink, reauth 5 phút/một lần và credential version đã áp dụng; chưa nghiệm thu Google thật | Review cấu hình Google thật; OAuth login riêng Drive |
 | Q-03 | Công cụ frontend và phiên bản runtime | Đã chuẩn hóa TinyClass, wrapper verify và frontend build/lint đạt; giữ manifest/lockfile hiện có | Kiểm tra lại khi đổi runtime/phụ thuộc |
 | Q-04 | Cấu hình hai kho lưu và quyền tải | LOCAL đã có, byte trong PostgreSQL (V19), quota kỹ thuật 5 GiB tính cả sản phẩm gia đình/giới hạn theo loại, cờ tải học liệu theo quyền hiện tại. Drive theo TC-011; dung lượng database và sao lưu cần kiểm tra production | Chốt dung lượng/hạ tầng và tích hợp Drive |
-| Q-05 | Quy mô và ngân sách | Dùng mốc tham chiếu mục 11 để thiết kế; cần số lớp/bé, video/tháng và ngân sách thực tế | Trước cấu hình tải và chọn nơi triển khai |
+| Q-05 | Quy mô và ngân sách | Đã chốt mốc ba tháng đầu tại mục 11.4 | Đo tải. Chốt ngân sách và hạ tầng |
 | Q-06 | Chính sách học phí/nghỉ | TC-020–023 có ba cách tính/nghỉ chọn rõ, snapshot/ngày/phiếu; thu từng phần/đủ, idempotency/khóa chống thu vượt, void có audit và chặn hủy phiếu còn khoản thu. Phiếu 0 NO_PAYMENT_DUE, nháp/hủy không có số còn phải thu. Học bù tạm hoãn | Cô đối chiếu khoản thực nhận/quyết toán; hoàn tiền, ví/số buổi trả trước và cổng ngân hàng ngoài phạm vi hiện tại |
 | Q-07 | Kênh lời mời/xác minh/khôi phục và thông báo | SMTP/Mailpit local/test; xác minh 24 giờ, reset/SET_PASSWORD 30 phút, lời mời 48 giờ. Google-only thêm mật khẩu qua email; Google bật cần Web OAuth client. TC-024 có thông báo trong ứng dụng; chưa gửi email/SMS nghiệp vụ | Trước nghiệm thu SMTP/Google thật và phát hành |
-| Q-08 | Thời hạn lưu và lịch sử của bé | Rời lớp dừng bài/lịch/bảng tin, giữ sản phẩm/phản hồi, điểm danh, nhận xét SHARED và phiếu/ghi thu khi guardian còn hiệu lực. Cập nhật theo quyền nguồn tương ứng; thu hồi guardian chặn cả lịch sử/tệp/cập nhật. PRIVATE/audit chỉ cô; không tự hoàn tiền hoặc cấp lại bài | Thời hạn lưu và quyết toán phần chưa học cần chốt trước áp dụng dữ liệu thật |
-| Q-09 | Phạm vi phát hành đầu | Đề xuất đủ chức năng đã liệt kê ở mức cơ bản, làm P0 rồi P1 trước phát hành; trò chơi/tích hợp và gói số buổi trả trước tự động để mở rộng | Trước lập kế hoạch phát triển chi tiết |
+| Q-08 | Thời hạn lưu và lịch sử của bé | Đã chốt 12 tháng cho lịch sử học tập và tệp của bé, 90 ngày cho log vận hành và 30 ngày cho backup theo mục 11.6. Thu hồi liên kết giám hộ chặn cả lịch sử, tệp và cập nhật | Kiểm tra quy trình xóa và khôi phục. Đối chiếu chứng từ học phí và quyết toán phần chưa học |
+| Q-09 | Phạm vi phát hành đầu | Đã chốt các module hiện có gồm Góc chơi, LOCAL, Drive cá nhân, Google login và SMTP thật. Tiếp tục hoãn học bù | Hoàn thành TC-011 và nghiệm thu G4 |
 | Q-10 | Giao diện và nhận diện | Đã chuyển các màn hình hiện có sang tím/Nunito, token + CSS Modules theo [Design.md](../frontend/Design.md); dashboard theo lớp, drawer và điều hướng gia đình | Dùng lại quy chuẩn khi triển khai các module tiếp theo |
 | Q-15 | Tổng quan/trải nghiệm | TC-025 ngày/tháng Việt Nam, khoản RECORDED theo paidAt, phiếu còn tiền/quá hạn, tổng nhiều phiếu dạng chuỗi; REPEATABLE_READ và quyền nguồn trước count/limit. Tiến độ chỉ gồm bài đang được thực hiện; rời/lưu trữ giữ lịch sử nguồn phù hợp, thu hồi guardian chặn toàn bộ bé | Khi đổi chỉ số/quyền/múi giờ; tải thử và vận hành vẫn thuộc G4 |
 | Q-14 | Thông báo/cập nhật | V17 bảng tin/read revision, dedupe và BEFORE_COMMIT nguyên tử; nguồn hiện còn quyền trước count/page/badge/open. Chuông mỗi 60 giây khi hiển thị/focus/read; không payload riêng hoặc gửi bù lịch sử | Khi mở thêm nguồn, WebSocket, gửi ra dịch vụ ngoài hoặc đổi chính sách lưu |
@@ -1263,7 +1266,7 @@ Kế hoạch thực hiện chi tiết: [roadmap](plan/01-roadmap.md), [28 công 
 | M0 — thiết kế | Review Q-01 đến Q-10 theo thời điểm cần chốt; vẽ wireframe các luồng cốt lõi; chuẩn hóa ERD và OpenAPI theo module | Phạm vi bản đầu, kiến trúc, quyền, dữ liệu và màn hình đủ rõ để chia việc |
 | M1 — nền tảng | Hoàn thiện cấu hình/build của `frontend/` và `Backend/` đã có; môi trường/migration; tài khoản email/Google, lớp, hồ sơ bé và gia đình | Hai cách đăng nhập trỏ đúng tài khoản; phụ huynh xem đúng con; không tự cấp Drive hoặc vai trò |
 | M2 — học liệu | Chủ đề, bài, upload LOCAL/Drive, quyền tải, khóa, lần giao, xem bài, sản phẩm và phản hồi | Chạy trọn luồng giao bài qua cả hai kho, đúng quyền xem/tải và dừng quyền khi rời lớp |
-| M3 — quản lý dạy tại nhà | Lịch, điểm danh, bù, nhận xét, ba cách tính phí/thỏa thuận, xem trước và ghi thu, thông báo trong ứng dụng | Các quy tắc cơ bản được kiểm tra và dùng cùng học liệu; đây là phạm vi phát hành đầu đề xuất sau M2 |
+| M3 — quản lý dạy tại nhà | Lịch, điểm danh, nhận xét, ba cách tính phí, xem trước và ghi thu, thông báo trong ứng dụng và Góc chơi | Các quy tắc được kiểm tra và dùng cùng học liệu. Học bù tiếp tục tạm hoãn |
 | M4 — chạy thử | Kiểm tra quyền, tải tệp, điện thoại, gửi lặp, giao dịch tiền, sao lưu/khôi phục và cấu hình production | Đạt tiêu chí nghiệm thu của các module phát hành, có hướng dẫn sử dụng và vận hành |
 
 ### Danh sách kiểm tra trước khi bắt đầu code
@@ -1285,7 +1288,9 @@ Kế hoạch thực hiện chi tiết: [roadmap](plan/01-roadmap.md), [28 công 
 - [ ] Review wireframe giáo viên tạo/giao bài và gia đình xem/gửi sản phẩm.
 - [x] Có migration/OpenAPI cho phần đã triển khai; tiếp tục bổ sung theo từng module.
 
-Trạng thái hiện tại: **TC-001–008 và TC-010/012/013/014/015/016/017/018/019/020/021 hoàn thành theo phạm vi từng task**. Backend 150 test, frontend build/lint và 35 E2E đạt; xem [phiếu học phí](verification/2026-11-02-invoices.md). Google thật và học bù tạm hoãn. Drive, ghi nhận thanh toán và thông báo theo backlog. Hướng dẫn chạy ở [README dự án](../README.md).
+Tại mốc TC-021, backend có 150 test, frontend build/lint và 35 E2E đạt. [Bằng chứng TC-021](verification/2026-11-02-invoices.md)
+
+Theo dõi phần còn lại tại [backlog](plan/02-backlog.md) và [checklist phát hành](plan/03-validation-and-release.md). Hướng dẫn chạy ở [README dự án](../README.md).
 
 <a id="s16"></a>
 ## 16. Tài liệu kỹ thuật tham chiếu

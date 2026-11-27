@@ -54,10 +54,6 @@
   .childMain:focus-visible {
     outline: none;
   }
-  .childExitError {
-    margin-top: var(--tc-space-2);
-    color: var(--tc-danger);
-  }
   .shell {
     display: flex;
     min-height: 100dvh;

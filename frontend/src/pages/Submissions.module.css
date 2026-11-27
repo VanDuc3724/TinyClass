@@ -62,11 +62,6 @@
     border-radius: var(--tc-radius-md);
     margin-bottom: 20px;
   }
-  .selectedFiles > p {
-    overflow-wrap: anywhere;
-    font-size: var(--tc-font-size-sm);
-    margin-bottom: 8px;
-  }
   .fileList {
     list-style: none;
     padding: 0;

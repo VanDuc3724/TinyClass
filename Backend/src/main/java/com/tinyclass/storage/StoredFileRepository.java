@@ -12,6 +12,9 @@ public interface StoredFileRepository extends JpaRepository<StoredFile,UUID>, Jp
     long used(@Param("actor") UUID actor);
     @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select f from StoredFile f where f.id=:id and f.uploadedBy=:actor")
     Optional<StoredFile> lockOwned(@Param("id") UUID id,@Param("actor") UUID actor);
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select f from StoredFile f where f.id=:id and f.uploadedBy=:actor and f.status<>'DELETED'")
+    Optional<StoredFile> shareOwned(@Param("id") UUID id,@Param("actor") UUID actor);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select f from StoredFile f where f.storageConnectionId=:connection and f.status='UPLOADING' and f.updatedAt<:cutoff")
     List<StoredFile> lockStaleUploads(@Param("connection") UUID connection,@Param("cutoff") Instant cutoff);

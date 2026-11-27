@@ -2,7 +2,6 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -162,12 +161,6 @@ function FamilyLayout({ accountId }: { accountId: string }) {
   return <WorkspaceLayout />;
 }
 
-function parentChallenge(previousResult?: number) {
-  const first = 7 + Math.floor(Math.random() * 3);
-  const choices = [4, 5, 6, 7, 8].filter((second) => first + second !== previousResult);
-  return [first, choices[Math.floor(Math.random() * choices.length)]] as const;
-}
-
 function ParentConfirmation({
   onClose,
   onConfirm,
@@ -175,59 +168,95 @@ function ParentConfirmation({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const [challenge, setChallenge] = useState(() => parentChallenge());
-  const [first, second] = challenge;
-  const [retry, setRetry] = useState(false);
+  const methods = useResource(
+    useCallback((signal) => api.get<{ hasPassword: boolean }>("/auth/methods", signal), []),
+  );
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const answerField = useRef<HTMLInputElement>(null);
-  const retryId = useId();
   useLayoutEffect(() => {
-    if (retry) answerField.current?.focus();
-  }, [challenge, retry]);
+    if (!busy && (error || challengeId)) answerField.current?.focus();
+  }, [busy, challengeId, error]);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const answer = String(
-      new FormData(event.currentTarget).get("answer"),
-    ).trim();
-    if (!/^\d{1,2}$/.test(answer) || Number(answer) !== first + second) {
-      event.currentTarget.reset();
-      setChallenge(parentChallenge(first + second));
-      setRetry(true);
-      return;
+  async function sendCode() {
+    setBusy(true);
+    setError(null);
+    try {
+      const challenge = await api.post<{ challengeId: string }>("/auth/child-mode/email-code", {});
+      setChallengeId(challenge.challengeId);
+      if (answerField.current) answerField.current.value = "";
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
     }
-    onConfirm();
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    setBusy(true);
+    setError(null);
+    try {
+      const credential = methods.data?.hasPassword
+        ? { password: String(formData.get("password")) }
+        : { challengeId, code: String(formData.get("code")) };
+      await api.post("/auth/child-mode/unlock", credential);
+      onConfirm();
+    } catch (failure) {
+      form.reset();
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <Modal title="Nhờ người lớn xác nhận" onClose={onClose}>
-      <p className="muted">Phụ huynh giải phép tính để tiếp tục.</p>
-      <form onSubmit={submit}>
-        <Field label={`Kết quả của ${first} + ${second}`}>
-          <input
-            ref={answerField}
-            name="answer"
-            inputMode="numeric"
-            required
-            maxLength={2}
-            autoComplete="off"
-            aria-describedby={retry ? retryId : undefined}
-            onChange={() => setRetry(false)}
-          />
-        </Field>
-        {retry && (
-          <p id={retryId} role="alert" className={styles.childExitError}>
-            Kết quả chưa đúng. Vui lòng giải phép tính mới.
-          </p>
+    <Modal title="Nhờ người lớn xác nhận" onClose={onClose} busy={busy}>
+      {methods.loading && <Loading text="Đang tải phương thức xác nhận…" />}
+      <ErrorNotice error={methods.error} retry={methods.reload} />
+      <form onSubmit={submit} autoComplete="off">
+        <ErrorNotice error={error} />
+        {methods.data?.hasPassword && (
+          <Field label="Mật khẩu phụ huynh">
+            <input ref={answerField} name="password" type="password" required maxLength={128} disabled={busy} />
+          </Field>
+        )}
+        {methods.data && !methods.data.hasPassword && (
+          <>
+            {challengeId && (
+              <Field label="Mã xác nhận trong email">
+                <input
+                  ref={answerField}
+                  name="code"
+                  inputMode="numeric"
+                  pattern="[0-9]{8}"
+                  maxLength={8}
+                  autoComplete="one-time-code"
+                  required
+                  disabled={busy}
+                />
+              </Field>
+            )}
+            <button type="button" className="button button-ghost" onClick={sendCode} disabled={busy}>
+              {challengeId ? "Gửi mã mới" : "Gửi mã đến email phụ huynh"}
+            </button>
+          </>
         )}
         <div className="form-actions">
           <button
             type="button"
             className="button button-ghost"
             onClick={onClose}
+            disabled={busy}
           >
             Ở lại góc của bé
           </button>
-          <button className="button button-primary">Xác nhận</button>
+          {(methods.data?.hasPassword || challengeId) && (
+            <button className="button button-primary" disabled={busy}>Xác nhận</button>
+          )}
         </div>
       </form>
     </Modal>
@@ -265,7 +294,10 @@ function ChildLayout({
             <button
               type="button"
               className={styles.childExit}
-              onClick={() => setParentDestination(profile)}
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setParentDestination(profile);
+              }}
             >
               Về trang phụ huynh
             </button>

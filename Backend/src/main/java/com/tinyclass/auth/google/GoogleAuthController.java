@@ -1,6 +1,7 @@
 package com.tinyclass.auth.google;
 
 import com.tinyclass.auth.*;
+import com.tinyclass.auth.AuthAttemptLimiter.Operation;
 import com.tinyclass.common.api.*;
 import com.tinyclass.common.web.RequestIdFilter;
 import com.tinyclass.family.GuardianService;
@@ -11,7 +12,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.web.authentication.logout.*;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.web.bind.annotation.*;
 import java.time.Instant;
 import java.util.UUID;
@@ -38,7 +40,8 @@ public class GoogleAuthController {
 
     @PostMapping("/google/start")
     ApiResponse<Started> start(@AuthenticationPrincipal UserPrincipal actor, @Valid @RequestBody StartInput input, HttpServletRequest request) {
-        limiter.check(request.getRemoteAddr());
+        limiter.check(Operation.GOOGLE_START, request.getRemoteAddr(),
+                actor == null ? null : actor.id().toString(), input.invitationToken());
         if (!available()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "GOOGLE_NOT_CONFIGURED", "Đăng nhập Google hiện chưa khả dụng.");
         RecentAuthentication.Proof proof = null; long version = 0;
         if (input.intent() == GoogleFlow.Intent.LINK || input.intent() == GoogleFlow.Intent.REAUTHENTICATE) {
@@ -56,7 +59,7 @@ public class GoogleAuthController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVITATION_UNAVAILABLE", "Lời mời không còn hiệu lực.");
         var session = request.getSession(); handlers.clear(session);
         session.setAttribute(GoogleFlowRequests.PENDING, new GoogleFlow(input.intent(), actor == null ? null : actor.id(), version,
-                input.invitationToken(), input.displayName(), proof, Instant.now()));
+                input.invitationToken(), input.displayName(), proof, Instant.now(), Boolean.TRUE.equals(input.rememberMe())));
         return ApiResponse.of(new Started("/api/v1/auth/google/authorize"));
     }
     @GetMapping("/google/authorize")
@@ -71,7 +74,7 @@ public class GoogleAuthController {
     }
     @PostMapping("/reauthenticate")
     ApiResponse<Boolean> reauthenticate(@AuthenticationPrincipal UserPrincipal actor, @Valid @RequestBody PasswordInput input, HttpServletRequest request) {
-        limiter.check(request.getRemoteAddr());
+        limiter.check(Operation.REAUTHENTICATE, request.getRemoteAddr(), actor.id().toString());
         recent.remember(request.getSession(), accounts.passwordReauthenticate(actor, input.password()));
         return ApiResponse.of(true);
     }
@@ -81,14 +84,18 @@ public class GoogleAuthController {
         var user = accounts.activeUser(actor.id());
         var proof = recent.consume(request.getSession(false), user);
         accounts.unlink(actor.id(), id, proof, (String) request.getAttribute(RequestIdFilter.ATTRIBUTE));
-        new CompositeLogoutHandler(new SecurityContextLogoutHandler(), new CookieClearingLogoutHandler("JSESSIONID"))
-                .logout(request, response, org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication());
+        new SecurityContextLogoutHandler().logout(request, response, SecurityContextHolder.getContext().getAuthentication());
         return ApiResponse.of(true);
     }
     public record Providers(boolean googleEnabled) {}
     public record Started(String authorizationUrl) {}
-    public record StartInput(@NotNull GoogleFlow.Intent intent, @Size(min = 32, max = 256) String invitationToken, @Size(max = 100) String displayName) {}
-    public record PasswordInput(@NotBlank @Size(max = 128) String password) {}
+    public record StartInput(@NotNull GoogleFlow.Intent intent, @Size(min = 32, max = 256) String invitationToken,
+            @Size(max = 100) String displayName, Boolean rememberMe) {
+        @Override public String toString() { return "StartInput[intent=" + intent + "]"; }
+    }
+    public record PasswordInput(@NotBlank @Size(max = 128) String password) {
+        @Override public String toString() { return "PasswordInput"; }
+    }
     public record GoogleMethod(UUID id, String email, Instant linkedAt) {}
     public record Methods(boolean hasPassword, boolean googleEnabled, GoogleMethod google, boolean reauthenticated) {}
 }

@@ -1,6 +1,6 @@
 # TinyClass — Sổ quyết định và những mục còn cần chốt
 
-Ngày cập nhật: 04/11/2026. Nguồn xác nhận: trao đổi với người dùng và [các dòng XN-01 đến XN-20](../01-mo-ta-he-thong.md#s01). Dữ kiện code đọc từ `Backend/pom.xml`, lớp khởi động, `frontend/package.json` và cấu trúc workspace.
+Cập nhật ngày 18/11/2026. Các lựa chọn dựa trên xác nhận của người dùng và [các dòng XN-01 đến XN-20](../01-mo-ta-he-thong.md#s01).
 
 ## 1. Yêu cầu đã xác nhận
 
@@ -24,25 +24,25 @@ Ngày cập nhật: 04/11/2026. Nguồn xác nhận: trao đổi với người 
 
 Frontend dùng React/TypeScript/Vite và có lockfile. Backend dùng Spring Boot 4.1.2/Java 21/Maven với Security/OIDC/JPA/PostgreSQL/Flyway/Mail/Validation/Web MVC; phạm vi nghiệp vụ đã kiểm tra được ghi bên dưới.
 
-Backend có 200 test (LocalProfileStartupTests cần database phát triển đang chạy), frontend build/lint và 44 E2E đạt. V18 thêm index, V19 đưa byte tệp vào PostgreSQL; TC-025 thêm truy vấn tổng quan cô/gia đình theo quyền nguồn, tổng VND dạng chuỗi, tháng Việt Nam theo paidAt và tiến độ/tiếp tục đúng bé. Google thật/học bù tạm hoãn. Xem [báo cáo TC-025](../verification/2026-11-03-dashboard.md); các mốc cũ giữ bằng chứng riêng.
+Tại mốc TC-025, V18 thêm index và V19 đưa byte tệp vào PostgreSQL. Tổng quan cô và gia đình kiểm tra quyền nguồn, tổng hợp VND dạng chuỗi, dùng tháng Việt Nam theo paidAt và hiển thị tiến độ đúng bé. Xem [báo cáo TC-025](../verification/2026-11-03-dashboard.md) và [checklist hiện tại](../plan/03-validation-and-release.md).
 
 Tên thư mục thực tế là `Backend/`, package `com.tinyclass`, artifact `backend`, service `tinyclass-backend`; frontend ở `frontend/` có tên package `tinyclass-frontend`. Repository hiện có tại gốc `TinyClass/`; giữ nguyên cấu trúc và lịch sử của người dùng.
 
-## 3. Quyết định còn mở
+## 3. Trạng thái các quyết định
 
 Giữ mã Q tương ứng tài liệu tổng quan để đối chiếu. Một task chỉ cần chốt những quyết định ảnh hưởng trực tiếp tới nó; việc chưa có cấu hình production không ngăn viết tài liệu hoặc làm phần độc lập.
 
-| Mã | Nội dung | Phương án đang dùng để thiết kế | Cần chốt khi |
+| Mã | Nội dung | Trạng thái | Việc còn lại |
 |---|---|---|---|
 | Q-01 | Database và schema | PostgreSQL/JPA/Flyway local/test; V1–V19 schema rỗng và nâng V1/V7/V8/V9/V10/V11/V12/V15/V16/V18 có dữ liệu đạt. V17 giữ khoản thu/version/note, không gửi bù sự kiện trước nâng cấp; V18 chỉ thêm index sản phẩm theo bé; V19 thêm `file_chunks`, không chép byte trong migration (việc nhập tệp cũ chạy lúc khởi động) | Trước migration nghiệp vụ mới |
 | Q-02 | Session, đăng ký/liên kết | Session/CSRF/setup/PBKDF2, PARENT theo lời mời/email, OIDC issuer/subject, link/unlink và proof reauth 5 phút/một lần đã áp dụng; Google thật chưa nghiệm thu | Khi review chính sách/cấu hình Google thật; hai cách đăng nhập đã chốt |
 | Q-03 | Runtime/build | Đã chuẩn hóa namespace, sửa wrapper và verify backend; frontend build/lint đạt. Giữ manifest/lockfile hiện có | Kiểm tra lại khi đổi runtime/phụ thuộc |
-| Q-04 | Kho mặc định và quota | LOCAL đã triển khai, byte nằm trong PostgreSQL (`file_chunks`, V19); quota kỹ thuật 5 GiB có thể cấu hình, tính cả tệp sản phẩm gia đình trong kho cô; giới hạn theo loại và mặc định tắt tải học liệu. Drive theo TC-011, chưa kết nối; không tự di chuyển/switch kho | Chốt dung lượng database và lịch sao lưu khi vận hành; OAuth Drive riêng khi thực hiện tích hợp |
-| Q-05 | Quy mô/ngân sách | Dùng mốc tham chiếu ở spec chất lượng; cần số lớp/bé, dung lượng video và ngân sách thật | Trước load test/chọn hạ tầng vận hành |
+| Q-04 | Kho mặc định và quota | LOCAL giữ byte trong PostgreSQL (`file_chunks`, V19), Drive giữ byte trong thư mục ứng dụng của giáo viên và cấp quyền qua OAuth riêng. Quota TinyClass 5 GiB có thể cấu hình, tính tệp ở cả hai kho và bài nộp gia đình. Đổi kho mặc định chỉ áp dụng cho tệp mới. | Chốt dung lượng, lịch sao lưu và nghiệm thu bằng tài khoản Google Drive thử |
+| Q-05 | Quy mô và ngân sách | Đã chốt quy mô ba tháng đầu theo [quyết định phát hành](#release-01) | Đo tải và dung lượng. Chọn hạ tầng sau khi có ngân sách tháng |
 | Q-06 | Chính sách học phí/nghỉ | TC-020–023: ba cách tính/nghỉ chọn rõ, snapshot/ngày/phiếu; thu từng phần/đủ, tiền/ngày/phương thức chọn rõ, void nhập sai có lý do/audit, không thu vượt/trùng hoặc hủy phiếu còn tiền. Phiếu 0 NO_PAYMENT_DUE; nháp/hủy không có số còn phải thu. Học bù tạm hoãn | Cô đối chiếu khoản thực nhận/quyết toán; hoàn tiền, ví/số buổi trả trước và cổng ngân hàng ngoài phạm vi hiện tại |
-| Q-07 | Email/Google ứng dụng | SMTP/Mailpit riêng; xác minh 24 giờ, reset/SET_PASSWORD 30 phút, lời mời 48 giờ, cooldown email 60 giây. Google login mặc định tắt, bật cần Web OAuth client/callback theo hướng dẫn; tách Drive. Nhà cung cấp email thật/Google/Drive chưa nghiệm thu | Trước tích hợp thật; thêm mật khẩu Google-only đã có ở TC-009 |
-| Q-08 | Kết thúc/lưu trữ | Rời lớp chặn bài/gửi mới; giữ lịch sử sản phẩm/phản hồi, điểm danh, nhận xét SHARED và học phí/ghi thu đúng bé khi guardian còn hiệu lực. Cô vẫn đối chiếu tiền trên invoice ISSUED; thu hồi chặn lịch sử/tệp và cập nhật bỏ nội dung cũ. Không tự thu/hoàn tiền hoặc cấp lại bài | Thời hạn lưu, quyết toán phần chưa học và chính sách vận hành dữ liệu thật cần chốt trước khi áp dụng |
-| Q-09 | Phạm vi phát hành | Đề xuất đầy đủ chức năng cơ bản theo spec sản phẩm, làm từng mốc; P2 làm sau | Trước cam kết phạm vi phát hành |
+| Q-07 | Email và đăng nhập Google | Đã kiểm thử SMTP qua Mailpit và đăng nhập Google qua OIDC thử nghiệm. Cả hai cần chạy với nhà cung cấp thật cho bản đầu. OAuth đăng nhập và kết nối Drive cấp quyền riêng | Nghiệm thu với nhà cung cấp thật theo [checklist](../plan/03-validation-and-release.md) |
+| Q-08 | Lưu dữ liệu và quyền lịch sử | Đã chốt thời hạn lưu lịch sử học tập, log vận hành và backup theo [quyết định phát hành](#release-01). Quyền xem lịch sử vẫn theo liên kết giám hộ và quyền nguồn | Xác minh quy trình xóa hoặc khử nhận dạng và khôi phục. Đối chiếu thời hạn chứng từ học phí và quyết toán phần chưa học trước khi dùng dữ liệu thật |
+| Q-09 | Phạm vi phát hành | Đã chốt bản đầu gồm LOCAL, Drive cá nhân, Google thật, SMTP thật và các chức năng hiện có, gồm Góc chơi. Tiếp tục hoãn học bù | Hoàn thành TC-011, nghiệm thu các tích hợp và đạt G4 |
 | Q-10 | Giao diện | Đã chuyển sang token tím, Nunito tiếng Việt tự phục vụ và CSS Modules theo [Design.md](../../frontend/Design.md); dashboard theo lớp, drawer tablet/mobile, menu tài khoản và thanh gia đình. Xem [bằng chứng](../verification/2026-11-02-design.md) | Dùng lại quy chuẩn khi làm các module tiếp theo |
 | Q-15 | Tổng quan/trải nghiệm | TC-025: ngày/tháng Việt Nam; khoản RECORDED theo paidAt, phiếu ISSUED còn tiền/quá hạn, tổng nhiều phiếu dùng chuỗi số nguyên/BigInt. Tổng quan REPEATABLE_READ; điều kiện quyền nguồn trước count/limit, preview 3 mục (phiếu 4), tiến độ chỉ bài bắt buộc đang được thực hiện, null khi chưa có việc để tiếp tục | Khi đổi chỉ số, quyền lịch sử, múi giờ hoặc phạm vi dữ liệu; tải thử vẫn thuộc G4 |
 | Q-14 | Thông báo/cập nhật | TC-024: lớp/bé còn quyền mới xem bảng tin; read đúng revision, sửa cần đọc lại. Cập nhật theo nguồn hiện tại trước count/page/open, giữ lịch sử phí/sản phẩm khi còn guardian. Ghi BEFORE_COMMIT cùng transaction, unique dedupe, chỉ lưu ID; chuông cập nhật mỗi 60 giây khi hiển thị, khi focus/đổi trang gộp tối thiểu 15 giây, đọc cập nhật làm mới ngay | Khi mở thêm nguồn, gửi dịch vụ ngoài, WebSocket hoặc đổi chính sách lưu; email nghiệp vụ chưa bật |
@@ -50,7 +50,16 @@ Giữ mã Q tương ứng tài liệu tổng quan để đối chiếu. Một ta
 | Q-12 | Điểm danh/học bù | TC-018 chỉ điểm danh theo buổi, giữ snapshot/lịch sử và ghi chú riêng/chia sẻ; học bù tạm hoãn ngày 02/11/2026. Không mặc định thiết kế bù theo từng bé | Khi người dùng mở lại phạm vi học bù |
 | Q-11 | Lịch dạy | Đã áp dụng TC-017: giờ Việt Nam/UTC, khóa rule+tuần gốc, xem trước và xác nhận xung đột hiện tại; giữ ngoại lệ, lịch gia đình theo quyền lớp hiện tại. Giới hạn kỹ thuật/phạm vi tại [hướng dẫn](../10-lich-day.md), [bằng chứng](../verification/2026-11-02-schedule.md) | Khi mở phạm vi mới cần giữ khóa và bảo vệ roster; thay múi giờ/quy mô cần review riêng |
 
-## 4. Những đề xuất không tự trở thành xác nhận
+<a id="release-01"></a>
+## 4. Quyết định phát hành ngày 18/11/2026
+
+Người dùng xác nhận các lựa chọn sau cho bản phát hành đầu của TinyClass.
+
+- **Q-05. Quy mô ba tháng đầu.** Một giáo viên, 3 lớp, 30 bé và 10 người xem cùng lúc. Dự kiến 6 video/tháng, trung bình 40 MiB/video, tương đương 240 MiB mỗi tháng và 720 MiB trong ba tháng. Dung lượng bài nộp, tệp khác, database và backup tính riêng. Trần ngân sách tháng và nhà cung cấp hạ tầng còn mở.
+- **Q-08. Thời hạn lưu.** Giữ hồ sơ và lịch sử học tập của bé, ảnh/video gắn với hồ sơ và lịch sử chơi 12 tháng kể từ ngày bé rời lớp cuối cùng. Giữ log vận hành 90 ngày và backup luân phiên 30 ngày. Xóa hoặc khử nhận dạng dữ liệu hết hạn. Khi khôi phục backup, áp dụng lại các quyết định xóa trước khi mở truy cập. Xử lý riêng yêu cầu hợp lệ về xóa dữ liệu. Chứng từ học phí giữ theo nghĩa vụ áp dụng, sau khi đối chiếu loại chứng từ và mô hình hoạt động. [Luật Bảo vệ dữ liệu cá nhân](https://vanban.chinhphu.vn/?docid=214590&pageid=27160) · [Luật Kế toán](https://vanban.chinhphu.vn/?docid=183198&lang=vi&pageid=27160)
+- **Q-09. Phạm vi bản đầu.** Giữ tài khoản email/mật khẩu, các luồng giáo viên và gia đình hiện có và Góc chơi. Giáo viên chọn LOCAL hoặc Google Drive cá nhân. Hoàn thành TC-011 và nghiệm thu Drive, đăng nhập Google và SMTP với tài khoản thử trước khi mời phụ huynh thật. Tiếp tục hoãn học bù theo Q-12. [Phạm vi sản phẩm](01-product.md#release-scope) · [Kiểm tra và phát hành](../plan/03-validation-and-release.md)
+
+## 5. Đề xuất cần xác nhận riêng
 
 - Cardinality nhiều bé/người giám hộ và một bé nhiều lớp là mô hình thiết kế hiện tại cần review khi chốt luồng gia đình.
 - Lời mời 48 giờ, mật khẩu 12–128 ký tự, ngưỡng upload, RPO/RTO, quy mô tải thử và chính sách lớp COMPLETED là mặc định đề xuất.
@@ -58,7 +67,7 @@ Giữ mã Q tương ứng tài liệu tổng quan để đối chiếu. Một ta
 - Cờ chỉ xem không phải chống mọi cách sao chép; thu hồi không thu lại bản đã tải hợp lệ.
 - Thu tiền trước không cấp quyền vĩnh viễn; nghỉ giữa khóa và hoàn tiền thực tế là chính sách chưa tự động hóa.
 
-## 5. Cách ghi quyết định mới
+## 6. Cách ghi quyết định mới
 
 **Q-16 — Góc chơi, 08/11/2026:** Người dùng duyệt triển khai CHOICE/MATCH/MEMORY cùng chức năng soạn/chơi thử/giao/xem kết quả. TC-029 dùng snapshot từng lần giao, server giữ lời giải và trạng thái lượt; UUID/hash/version chống lặp/ghi đè. Bộ sưu tập lấy best stars từng lần giao, không bảng xếp hạng. Lượt chơi riêng với yêu cầu hoàn thành bài cũ; guardian hiện tại quyết định quyền lịch sử. Giao qua lớp cần thành viên hiện tại, rời/quay lại không tự cấp lại; giao riêng cho bé độc lập với lớp. Thiết kế và giới hạn cụ thể tại [07-games.md](07-games.md).
 

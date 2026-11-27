@@ -11,7 +11,9 @@ npm.cmd run dev
 
 E2E tự build frontend bằng `pretest:e2e`, rồi dùng Vite preview để kiểm tra gói production ở cổng 5174. Proxy API hoạt động ở cả dev và preview. Cách này giảm yêu cầu tải từng module phát triển trong trình duyệt thử nghiệm.
 
-Kiểm tra: `npm.cmd run build`, `npm.cmd run lint`. `npm.cmd run test:e2e` dùng Playwright/Edge trên database/mailbox test riêng; cần backend verify thành công, PostgreSQL test và Mailpit test đang chạy. Không chạy cùng lúc với Maven. Hiện 44 E2E đạt; xem [báo cáo tổng quan và ảnh minh chứng](../doc/verification/2026-11-03-dashboard.md).
+Chạy `npm run build`, `npm run lint` và `npm test` để kiểm tra frontend. `npm run test:e2e` chọn Chromium mặc định, hoặc WebKit khi đặt `TINYCLASS_E2E_BROWSER=webkit`. E2E cần backend đã biên dịch test classpath, PostgreSQL và Mailpit test đang chạy. Chạy Maven verify và E2E lần lượt vì dùng chung database test.
+
+Trên máy tính bảng, mở TinyClass qua HTTPS rồi chọn cài ứng dụng hoặc thêm vào màn hình chính trong trình duyệt. Biểu tượng mở trang gia đình để chọn hồ sơ và vào Góc của bé. Phiên bản cài đặt dùng kết nối mạng để truy cập bài học và dữ liệu gia đình.
 
 Tổng quan giáo viên lọc lớp/học phí/cập nhật; trang chủ gia đình có cập nhật toàn tài khoản, hồ sơ bé có tiến độ/tiếp tục/lịch/phí/phản hồi/bảng tin riêng. Các tổng VND nhiều phiếu được nhận dạng chuỗi và hiển thị bằng BigInt/Intl. Xem [hướng dẫn](../doc/17-tong-quan-va-trai-nghiem.md).
 

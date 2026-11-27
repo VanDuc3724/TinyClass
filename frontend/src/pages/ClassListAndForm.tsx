@@ -4,7 +4,6 @@ import {
   Link,
   useNavigate,
   useParams,
-  useSearchParams,
 } from "react-router-dom";
 import {
   Badge,
@@ -18,21 +17,13 @@ import {
 } from "../components/ui";
 import { api, query } from "../lib/api";
 import { useResource } from "../lib/hooks";
+import { useListFilters } from "../lib/useListFilters";
 import { useUnsavedChanges, useUnsavedLink } from "../lib/unsavedChanges";
 import type { Classroom } from "../lib/types";
 import FilterBar from "../components/FilterBar";
 
 export function ClassListPage() {
-  const [params, setParams] = useSearchParams();
-  const q = params.get("q") || "",
-    status = params.get("status") || "",
-    page = Math.max(0, Number(params.get("page")) || 0);
-  const [search, setSearch] = useState(q);
-  const [lastQuery, setLastQuery] = useState(q);
-  if (q !== lastQuery) {
-    setLastQuery(q);
-    setSearch(q);
-  }
+  const { q, status, page, search, setSearch, submitSearch, filter, reset } = useListFilters();
   const resource = useResource(
     useCallback(
       (signal) =>
@@ -43,9 +34,6 @@ export function ClassListPage() {
       [q, status, page],
     ),
   );
-  function filter(values: Record<string, string>) {
-    setParams({ q, status, ...values });
-  }
   return (
     <>
       <PageHeader
@@ -61,23 +49,15 @@ export function ClassListPage() {
       />
       <FilterBar
         active={!!(q || status)}
-        onReset={() => {
-          setSearch("");
-          setParams({});
-        }}
+        onReset={reset}
       >
         <div className="field">
           <label htmlFor="class-search">Tìm lớp học</label>
-          <form
-            className="search-box"
-            onSubmit={(event) => {
-              event.preventDefault();
-              filter({ q: search, page: "0" });
-            }}
-          >
+          <form className="search-box" onSubmit={submitSearch}>
             <Icon name="search" />
             <input
               id="class-search"
+              name="q"
               placeholder="Tìm theo tên lớp…"
               value={search}
               maxLength={150}
@@ -166,10 +146,7 @@ export function ClassListPage() {
                     q || status ? (
                       <button
                         className="button button-ghost"
-                        onClick={() => {
-                          setSearch("");
-                          setParams({});
-                        }}
+                        onClick={reset}
                       >
                         Xóa bộ lọc
                       </button>

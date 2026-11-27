@@ -12,6 +12,7 @@ test-results/
 playwright-report/
 dist
 dist-ssr
+src/generated/api-schema.d.ts
 *.local
 
 # Editor directories and files

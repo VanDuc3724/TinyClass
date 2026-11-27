@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: tinyclass-postgres-wal:17
+    build:
+      context: .
+      dockerfile: deploy/postgres.Dockerfile
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300s
+      - -c
+      - archive_command=pgbackrest --stanza=tinyclass archive-push %p
+    volumes:
+      - ./deploy/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+    networks: [database, archive]
+
+networks:
+  archive: {}

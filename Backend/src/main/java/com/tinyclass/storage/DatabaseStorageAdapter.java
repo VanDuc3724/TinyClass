@@ -28,7 +28,7 @@ public class DatabaseStorageAdapter implements StorageAdapter {
         return write(file, source, limit, INSERT_CHUNK);
     }
     /** Each statement renews the reservation and releases its connection before reading the next chunk. */
-    Written writeUpload(StoredFile file, InputStream source, long limit) throws IOException {
+    @Override public Written writeUpload(StoredFile file, InputStream source, long limit) throws IOException {
         return write(file, source, limit, INSERT_UPLOAD_CHUNK);
     }
     private Written write(StoredFile file, InputStream source, long limit, String statement) throws IOException {

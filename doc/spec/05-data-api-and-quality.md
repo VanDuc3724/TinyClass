@@ -60,7 +60,7 @@ V1–V17 đã triển khai: audit, tài khoản/lớp/gia đình, Google/file/h�
 
 ## 3. Hợp đồng API chung
 
-Hợp đồng hiện có: [OpenAPI 0.0.15](openapi.yaml), gồm các module trước, bảng tin/cập nhật V17 và tổng quan TC-025 không thêm migration. PUT lesson/course/assignment/policy/invoice/announcement nhận đủ biểu mẫu/version; list dùng DTO riêng. Học phí/family invoices trả workspace có trang lồng; teacher invoice, payment, announcement và notifications dùng PageResponse trực tiếp. Tạo/thay agreement, invoice và announcement chống lặp theo chủ thể/clientRequestId/hash, khóa ngữ cảnh trước bản ghi khi cần. Khoảng ngày gồm hai đầu; snapshot/public projection tách metadata riêng. Phiếu so nguồn theo preview/review key, tổng backend tính; nháp giữ charge, phát hành chốt, hủy VOIDED, không tự ghi thu. Google thật/học bù tạm hoãn; Drive tiếp tục theo backlog. PATCH lớp/bé nhận đủ biểu mẫu/version; bỏ trường tùy chọn sẽ xóa giá trị.
+Hợp đồng hiện có tại [OpenAPI](openapi.yaml). PUT lesson/course/assignment/policy/invoice/announcement nhận đủ biểu mẫu/version; list dùng DTO riêng. Học phí/family invoices trả workspace có trang lồng; teacher invoice, payment, announcement và notifications dùng PageResponse trực tiếp. Tạo/thay agreement, invoice và announcement chống lặp theo chủ thể/clientRequestId/hash, khóa ngữ cảnh trước bản ghi khi cần. Khoảng ngày gồm hai đầu; snapshot/public projection tách metadata riêng. Phiếu so nguồn theo preview/review key, tổng backend tính; nháp giữ charge, phát hành chốt, hủy VOIDED, không tự ghi thu. PATCH lớp/bé nhận đủ biểu mẫu/version; bỏ trường tùy chọn sẽ xóa giá trị.
 
 TC-025 có `GET /dashboard`, `GET /family/dashboard` và `GET /family/children/{child}/dashboard`. Tổng hợp đọc trong REPEATABLE_READ, dùng ngày/tháng Asia/Ho_Chi_Minh và cùng điều kiện quyền nguồn trước count/limit. Preview mỗi nhóm tối đa ba mục, phiếu bốn; không thay danh sách có phân trang. Hai tổng `billing.outstandingAmountVnd` và `billing.receivedThisMonthVnd` là **chuỗi số nguyên**, React dùng BigInt/Intl; tiền trên từng phiếu/khoản thu giữ kiểu số trong miền đã có. `GET /invoices?collection=OPEN/OVERDUE/SETTLED` dùng cùng định nghĩa với tổng quan, kết hợp bộ lọc khác trước count/page. Xem [hướng dẫn](../17-tong-quan-va-trai-nghiem.md).
 
@@ -143,11 +143,11 @@ Kiểm thử những điều kiện này trên PostgreSQL theo phương án đan
 
 ## 6. Yêu cầu chất lượng và vận hành
 
-Mốc tham chiếu đề xuất: 20 lớp, 300 bé, 600 tài khoản gia đình, 20 người hoạt động đồng thời; API danh sách thông thường p95 dưới 2 giây trên hạ tầng kiểm thử đã xác định, không tính upload/video. Các mốc này cần xác nhận theo quy mô thật, không phải số đã đo được.
+Quy mô ba tháng đầu đã chốt là 3 lớp, 30 bé, 10 người xem cùng lúc và 6 video/tháng, trung bình 40 MiB/video. Tải thử cần đo đồng thời luồng xem media và API danh sách, đồng thời ghi riêng số đo upload, băng thông và dung lượng thực trên hạ tầng thử. Mốc tham chiếu cũ 20 lớp, 300 bé, 600 tài khoản gia đình và 20 người hoạt động đồng thời có thể dùng để thử tải mở rộng. Mục tiêu p95 đề xuất dưới 2 giây áp dụng cho API danh sách thông thường. [Q-05 trong sổ quyết định](06-decisions.md#release-01)
 
 Giao diện dùng được từ 360 px, có thao tác bàn phím/nhãn phù hợp, trạng thái rỗng/lỗi/loading/upload và không tự phát âm thanh. Không lộ ghi chú, trẻ khác, file/key/tổng số ngoài quyền.
 
-Production cần HTTPS, kho LOCAL bền vững hoặc Drive còn kết nối, health/log tối thiểu, sao lưu cả database và media, khóa giải mã được bảo vệ và thử phục hồi. Mục tiêu sao lưu mỗi ngày/RPO 24 giờ/RTO một ngày làm việc là đề xuất cần chốt, không phải bảo đảm dịch vụ đã có.
+Production cần HTTPS, giám sát tình trạng LOCAL và Drive, bảo vệ khóa giải mã và thử khôi phục database cùng tệp từ cả hai kho. Giữ log vận hành 90 ngày và backup luân phiên 30 ngày theo Q-08. Mục tiêu sao lưu mỗi ngày, RPO 24 giờ và RTO một ngày làm việc vẫn là đề xuất vận hành. [Q-08 trong sổ quyết định](06-decisions.md#release-01)
 
 <a id="acceptance"></a>
 ## 7. Điều kiện kỹ thuật hoàn thành module

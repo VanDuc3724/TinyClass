@@ -29,7 +29,13 @@ public class StoredFile extends BaseEntity {
     public void failed() { status="FAILED"; }
     public void policy(boolean allowed) { learnerDownloadAllowed=allowed; }
     public void submissionContext(UUID child,UUID item) { contextStudentId=child; contextAssignmentItemId=item; }
-    public void delete() { status="DELETED"; deletedAt=Instant.now(); }
+    public void delete() {
+        status="DELETED";
+        deletedAt=Instant.now();
+        originalName="deleted";
+        checksum=null;
+        learnerDownloadAllowed=false;
+    }
     public UUID getUploadedBy() { return uploadedBy; }
     public UUID getStorageConnectionId() { return storageConnectionId; }
     public UUID getContextStudentId() { return contextStudentId; }

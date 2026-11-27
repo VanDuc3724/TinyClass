@@ -16,7 +16,16 @@ import static com.tinyclass.common.persistence.DomainStore.*;
 @Service
 @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
 public class GameCatalogService {
-    static final String FAMILY_FROM=" from game_assignments ga join game_recipients r on r.game_assignment_id=ga.id join students s on s.id=r.student_id left join classes c on c.id=ga.class_id left join class_enrollments e on e.id=r.source_enrollment_id where r.student_id=? and s.status='ACTIVE' and ga.status='ACTIVE' and r.revoked_at is null and (ga.target_type='STUDENT' or(c.status='ACTIVE' and e.status='ACTIVE'))";
+    private static final String ACTIVE_GRANT_CONTEXT = "(s.status='ACTIVE' and (ga.target_type='STUDENT' or (c.status='ACTIVE' and e.status='ACTIVE')))";
+    private static final String RECIPIENT_FROM = """
+             from game_assignments ga
+             join game_recipients r on r.game_assignment_id=ga.id
+             join students s on s.id=r.student_id
+             left join classes c on c.id=ga.class_id
+             left join class_enrollments e on e.id=r.source_enrollment_id
+            """;
+    private static final String FAMILY_FROM = RECIPIENT_FROM
+            + " where r.student_id=? and ga.status='ACTIVE' and r.grant_status='ACTIVE' and " + ACTIVE_GRANT_CONTEXT;
     private static final String ASSIGNMENT_COLUMNS = """
             select ga.id, ga.game_id, ga.title, ga.target_type, ga.class_id, ga.student_id,
                    c.name as class_name, s.full_name as student_name, ga.available_at, ga.due_at,
@@ -103,7 +112,7 @@ public class GameCatalogService {
         return db.one(ASSIGNMENT_COLUMNS + ", ga.snapshot, counts.recipient_count, counts.revoked_count\n"
                 + ASSIGNMENT_FROM + """
                 cross join lateral (
-                    select count(*) as recipient_count, count(*) filter (where r.revoked_at is not null) as revoked_count
+                    select count(*) as recipient_count, count(*) filter (where r.grant_status='REVOKED') as revoked_count
                     from game_recipients r
                     where r.game_assignment_id=ga.id
                 ) counts
@@ -130,15 +139,33 @@ public class GameCatalogService {
         var seen=new HashSet<UUID>();for(UUID child:input.studentIds()){
             if(!seen.add(child))throw problem("DUPLICATE_RECIPIENT","Mỗi bé chỉ chọn một lần.");
             UUID enrollment=null;if("CLASS".equals(row.get("targetType"))){var e=db.one("select e.id from class_enrollments e join students s on s.id=e.student_id join classes c on c.id=e.class_id where e.class_id=? and e.student_id=? and c.teacher_id=? and c.status='ACTIVE' and s.status='ACTIVE' and e.status='ACTIVE'",row.get("classId"),child,actor);enrollment=id(e,"id");}else{if(!child.equals(row.get("studentId")))throw missing();db.one("select id from students where id=? and teacher_id=? and status='ACTIVE'",child,actor);}
-            db.update("insert into game_recipients(game_assignment_id,student_id,source_enrollment_id) values(?,?,?) on conflict(game_assignment_id,student_id) do update set source_enrollment_id=excluded.source_enrollment_id,granted_at=clock_timestamp(),revoked_at=null,revoke_reason=null",id,child,enrollment);
+            db.update("""
+                    insert into game_recipients(game_assignment_id,student_id,source_enrollment_id) values(?,?,?)
+                    on conflict(game_assignment_id,student_id) do update set source_enrollment_id=excluded.source_enrollment_id,
+                        grant_status='ACTIVE', granted_at=clock_timestamp(), revoked_at=null, revoke_reason=null
+                    """, id, child, enrollment);
         }
         db.update("update game_assignments set version=version+1,updated_at=clock_timestamp() where id=?",id);var after=assignment(actor,id);audit(actor,"GAME_RECIPIENTS_GRANTED","GAME_ASSIGNMENT",id,Map.of(),Map.of("studentIds",input.studentIds()),input.reason().strip(),trace);return after;
     }
     public PageResponse<Map<String,Object>> results(UUID actor,UUID assignment,int page,int size){
         ownedAssignment(actor,assignment,false);pagination(page,size);
         long count=db.count("select count(*) from game_recipients where game_assignment_id=?",assignment);
-        String stats="select a.student_id,count(*) as attempts,count(*) filter(where a.status='COMPLETED') as completed_attempts,max(a.stars) as best_stars,max(a.completed_at) as last_completed_at from game_attempts a where a.game_assignment_id=? and not a.is_preview group by a.student_id";
-        var rows=db.rows("select r.student_id,s.full_name as student_name,r.revoked_at,r.revoke_reason,coalesce(t.attempts,0) as attempts,coalesce(t.completed_attempts,0) as completed_attempts,coalesce(t.best_stars,0) as best_stars,t.last_completed_at from game_recipients r join students s on s.id=r.student_id left join ("+stats+") t on t.student_id=r.student_id where r.game_assignment_id=? order by s.full_name,r.student_id limit ? offset ?",assignment,assignment,size,(long)page*size);
+        String columns = """
+                select r.student_id, s.full_name as student_name, r.revoked_at, r.revoke_reason,
+                       case when r.grant_status='REVOKED' or ga.status='REVOKED' then 'REVOKED'
+                            when %s then 'ACTIVE' else 'PAUSED' end as access_status,
+                       coalesce(t.attempts,0) as attempts, coalesce(t.completed_attempts,0) as completed_attempts,
+                       coalesce(t.best_stars,0) as best_stars, t.last_completed_at
+                """.formatted(ACTIVE_GRANT_CONTEXT);
+        var rows = db.rows(columns + RECIPIENT_FROM + """
+                left join (
+                    select a.student_id, count(*) as attempts,
+                           count(*) filter (where a.status='COMPLETED') as completed_attempts,
+                           max(a.stars) as best_stars, max(a.completed_at) as last_completed_at
+                    from game_attempts a where a.game_assignment_id=? and not a.is_preview group by a.student_id
+                ) t on t.student_id=r.student_id
+                where r.game_assignment_id=? order by s.full_name,r.student_id limit ? offset ?
+                """, assignment, assignment, size, (long) page * size);
         return db.page(rows,count,page,size);
     }
     public PageResponse<Map<String,Object>> studentResults(UUID actor,UUID assignment,UUID child,int page,int size){ownedAssignment(actor,assignment,false);db.one("select student_id from game_recipients where game_assignment_id=? and student_id=?",assignment,child);return attemptHistory("a.game_assignment_id=? and a.student_id=?",new ArrayList<>(List.of(assignment,child)),page,size);}

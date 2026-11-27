@@ -21,6 +21,7 @@ import type {
   SubmissionEvent,
   SubmissionWorkspace,
 } from "../lib/submissions";
+import { useSubmissionRecorder } from "../lib/useSubmissionRecorder";
 import { MediaPreview } from "./FilePages";
 import styles from "./Submissions.module.css";
 
@@ -345,16 +346,21 @@ function DraftComposer({
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null),
     [notice, setNotice] = useState("");
+  const recorder = useSubmissionRecorder((file) => {
+    setSelected((previous) => [...previous, file]);
+    setNotice("Bản ghi đã sẵn sàng. Tải tệp lên để lưu vào bản nháp.");
+  }, setError);
+  const editingBlocked = busy || recorder.status !== "idle";
   const dirty =
     text !== (saved.textResponse || "") ||
     attached.map((f) => f.id).join() !==
       (saved.attachments || []).map((f) => f.id).join() ||
-    selected.length > 0;
+    selected.length > 0 || recorder.status !== "idle";
   useBeforeUnload(dirty);
   const extensions: Record<string, string> = {
     IMAGE: ".png,.jpg,.jpeg,.gif,.webp",
-    AUDIO: ".mp3,.wav,.ogg",
-    VIDEO: ".mp4,.webm",
+    AUDIO: ".mp3,.wav,.ogg,.m4a",
+    VIDEO: ".mp4,.webm,.mov",
   };
   const accept = allowed
     .filter((type) => type !== "TEXT")
@@ -374,6 +380,7 @@ function DraftComposer({
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (editingBlocked) return;
     setBusy(true);
     setError(null);
     setNotice("");
@@ -469,7 +476,7 @@ function DraftComposer({
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={5000}
-            disabled={busy}
+            disabled={editingBlocked}
             rows={5}
             placeholder="Cùng bé kể lại hoạt động hôm nay…"
           />
@@ -479,27 +486,80 @@ function DraftComposer({
         <>
           <Field
             label="Tệp sản phẩm"
-            hint="Tối đa 5 tệp/tổng 250 MB. Ảnh 10 MB, âm thanh 20 MB, video 200 MB mỗi tệp."
+            hint="Tối đa 5 tệp, tổng 250 MB. Ảnh tối đa 10 MB, âm thanh (gồm M4A) 20 MB, video (gồm MOV) 200 MB mỗi tệp."
           >
             <input
               type="file"
               accept={accept}
               multiple
-              disabled={busy}
-              onChange={(e) => setSelected([...(e.target.files || [])])}
+              disabled={editingBlocked}
+              onChange={(e) => {
+                const files = Array.from(e.target.files || []);
+                setSelected((previous) => [...previous, ...files]);
+                e.target.value = "";
+              }}
             />
           </Field>
+          {allowed.includes("AUDIO") && recorder.available && (
+            <div className="form-actions">
+              {recorder.status === "requesting" ? (
+                <>
+                  <p role="status">Đang chờ quyền dùng micrô…</p>
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    onClick={recorder.cancel}
+                  >
+                    Hủy ghi âm
+                  </button>
+                </>
+              ) : recorder.status === "recording" ? (
+                <>
+                  <p role="status">Đang ghi âm. Bản ghi tối đa 10 phút.</p>
+                  <button type="button" className="button button-ghost" onClick={recorder.stop}>
+                    Dừng và giữ bản ghi
+                  </button>
+                  <button type="button" className="button button-ghost" onClick={recorder.cancel}>
+                    Hủy bản ghi
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-ghost"
+                  disabled={editingBlocked || selected.length + attached.length >= 5}
+                  onClick={() => {
+                    setNotice("");
+                    void recorder.start();
+                  }}
+                >
+                  {recorder.status === "finishing" ? "Đang giữ bản ghi…" : "Ghi âm"}
+                </button>
+              )}
+            </div>
+          )}
           {selected.length > 0 && (
             <div className={styles.selectedFiles}>
-              {selected.map((file, i) => (
-                <p key={`${file.name}-${i}`}>
-                  {file.name} · {bytes(file.size)}
-                </p>
-              ))}
+              <ul className={styles.fileList}>
+                {selected.map((file, i) => (
+                  <li key={`${file.name}-${i}`}>
+                    <span>{file.name}<small>{bytes(file.size)}</small></span>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      disabled={editingBlocked}
+                      aria-label={`Bỏ tệp ${file.name}`}
+                      onClick={() => setSelected((previous) => previous.filter((_, index) => index !== i))}
+                    >
+                      <Icon name="close" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
               <button
                 type="button"
                 className="button button-ghost"
-                disabled={busy}
+                disabled={editingBlocked}
                 onClick={() => void upload()}
               >
                 <Icon name="upload" />
@@ -521,7 +581,7 @@ function DraftComposer({
               <button
                 type="button"
                 className="icon-button"
-                disabled={busy}
+                disabled={editingBlocked}
                 aria-label={`Bỏ tệp ${file.originalName}`}
                 onClick={() =>
                   setAttached((previous) =>
@@ -540,13 +600,13 @@ function DraftComposer({
         gia đình tạo lượt mới theo phản hồi.
       </p>
       <div className="form-actions">
-        <button className="button button-ghost" disabled={busy}>
+        <button className="button button-ghost" disabled={editingBlocked}>
           {busy ? "Đang lưu…" : "Lưu bản nháp"}
         </button>
         <button
           type="button"
           className="button button-primary"
-          disabled={busy || !canSubmit || (!text.trim() && !attached.length)}
+          disabled={editingBlocked || !canSubmit || (!text.trim() && !attached.length)}
           onClick={() => void send()}
         >
           Gửi sản phẩm cho cô

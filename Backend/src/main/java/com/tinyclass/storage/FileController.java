@@ -37,15 +37,18 @@ public class FileController {
             @Valid @RequestBody PolicyInput input,HttpServletRequest request) { return ApiResponse.of(service.policy(user.id(),id,input,(String)request.getAttribute(RequestIdFilter.ATTRIBUTE))); }
     @GetMapping("/files/{id}/{action:content|download}")
     ResponseEntity<Resource> bytes(@AuthenticationPrincipal UserPrincipal user,@PathVariable UUID id,@PathVariable String action) {
-        return response(service.content(user.id(),id),"download".equals(action));
+        var file = service.owned(user.id(), id);
+        return response(service.content(file), "download".equals(action), "LESSON_ASSET".equals(file.getPurpose()));
     }
-    /**
-     * Callers run every access check before this. The no-store directive protects private files on shared devices.
-     */
+    /** File access must be established before sending content or handling a conditional request. */
     public static ResponseEntity<Resource> response(FileService.Content content,boolean download) {
+        return response(content, download, false);
+    }
+    public static ResponseEntity<Resource> response(FileService.Content content, boolean download, boolean revalidate) {
         var disposition=(download?ContentDisposition.attachment():ContentDisposition.inline()).filename(content.name(),StandardCharsets.UTF_8).build();
         var response=ResponseEntity.ok().contentType(MediaType.parseMediaType(content.mime())).contentLength(content.size())
-                .header(HttpHeaders.CONTENT_DISPOSITION,disposition.toString()).header(HttpHeaders.CACHE_CONTROL,"private, no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION,disposition.toString())
+                .header(HttpHeaders.CACHE_CONTROL, revalidate ? "private, no-cache" : "private, no-store")
                 .header("X-Content-Type-Options","nosniff").header(HttpHeaders.ACCEPT_RANGES,"bytes")
                 .header("Content-Security-Policy","sandbox; default-src 'none'; style-src 'unsafe-inline'");
         if(content.checksum()!=null) response.eTag(content.checksum());

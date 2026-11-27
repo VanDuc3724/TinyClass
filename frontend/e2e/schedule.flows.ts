@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
+import { e2eConsent } from "./privacy-fixtures";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 export function registerScheduleFlows(
@@ -127,7 +129,7 @@ export function registerScheduleFlows(
   }) => {
     test.setTimeout(100_000);
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    collectPageErrors(page, errors);
     base = nextMonday();
     await login(page);
     let response = await write(page.request, "/classes", {
@@ -168,6 +170,7 @@ export function registerScheduleFlows(
           (
             await write(parent.request, "/guardian-invitations/accept", {
               token,
+              consent: e2eConsent,
               relationshipLabel: "Gia đình",
             })
           ).status(),
@@ -250,7 +253,7 @@ export function registerScheduleFlows(
   }) => {
     test.setTimeout(100_000);
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    collectPageErrors(page, errors);
     await login(page);
     await page.goto(`/teacher/schedule/new?classId=${classId}&date=${base}`);
     await page
@@ -384,7 +387,7 @@ export function registerScheduleFlows(
     });
     const parent = await context.newPage();
     const errors: string[] = [];
-    parent.on("pageerror", (error) => errors.push(error.message));
+    collectPageErrors(parent, errors);
     try {
       await login(parent, parentEmail, parentPassword, "family");
       await parent.goto(`/family/children/${childId}`);

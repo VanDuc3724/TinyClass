@@ -47,7 +47,7 @@ Google xác minh email đáng tin cậy theo hướng dẫn đã dẫn trong t�
 
 Lớp chuyển `DRAFT → ACTIVE → COMPLETED`, có thể lưu trữ/khôi phục qua hành động nghiệp vụ. Khi COMPLETED, nội dung cũ được xem theo đề xuất nhưng không nộp mới. Rời lớp hoặc lớp lưu trữ chặn quyền bài của lớp. Giao riêng cho bé và việc tham gia lớp khác được kiểm tra độc lập.
 
-Lịch sử sản phẩm/phản hồi, điểm danh và nhận xét SHARED sau rời lớp đã áp dụng Q-08 khi liên kết gia đình còn hiệu lực; không mở lại bài gốc đã thu hồi. Lịch dạy dự kiến theo quyền lớp hiện tại bị ẩn sau rời lớp. Thu hồi guardian chặn cả lịch sử/tệp. Phí, thời hạn lưu và quyết toán tiếp tục theo phạm vi riêng trước vận hành.
+Sau khi bé rời lớp, gia đình còn liên kết giám hộ được xem lịch sử sản phẩm, phản hồi, điểm danh và nhận xét SHARED theo Q-08. Quyền bài gốc và lịch tương lai dựa vào trạng thái lớp hiện tại. Thu hồi liên kết giám hộ chặn cả lịch sử và tệp. Thời hạn giữ dữ liệu và việc còn lại trước vận hành ghi tại [Q-08 trong sổ quyết định](06-decisions.md#release-01).
 
 ## 4. Phân quyền phải áp dụng
 

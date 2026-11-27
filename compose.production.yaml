@@ -1,0 +1,104 @@
+name: tinyclass-production
+
+x-logging: &service-logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: '5'
+
+services:
+  caddy:
+    build:
+      context: .
+      dockerfile: deploy/Caddy.Dockerfile
+    restart: unless-stopped
+    logging: *service-logging
+    environment:
+      TINYCLASS_DOMAIN: ${TINYCLASS_DOMAIN:?Set TINYCLASS_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      proxy:
+        ipv4_address: 172.31.94.2
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    build: ./Backend
+    restart: unless-stopped
+    logging: *service-logging
+    environment:
+      SPRING_PROFILES_ACTIVE: production
+      TINYCLASS_TRUSTED_PROXY_IP_REGEX: '172[.]31[.]94[.]2'
+      TINYCLASS_PUBLIC_URL: https://${TINYCLASS_DOMAIN:?Set TINYCLASS_DOMAIN}
+      TINYCLASS_SETUP_KEY: ${TINYCLASS_SETUP_KEY:-}
+      TINYCLASS_DATABASE_URL: jdbc:postgresql://postgres:5432/tinyclass
+      TINYCLASS_DATABASE_USERNAME: tinyclass
+      TINYCLASS_DATABASE_PASSWORD: ${TINYCLASS_DB_PASSWORD:?Set TINYCLASS_DB_PASSWORD}
+      TINYCLASS_GOOGLE_LOGIN_ENABLED: ${TINYCLASS_GOOGLE_LOGIN_ENABLED:-false}
+      TINYCLASS_GOOGLE_CLIENT_ID: ${TINYCLASS_GOOGLE_CLIENT_ID:-}
+      TINYCLASS_GOOGLE_CLIENT_SECRET: ${TINYCLASS_GOOGLE_CLIENT_SECRET:-}
+      TINYCLASS_GOOGLE_DRIVE_ENABLED: ${TINYCLASS_GOOGLE_DRIVE_ENABLED:-false}
+      TINYCLASS_GOOGLE_DRIVE_CLIENT_ID: ${TINYCLASS_GOOGLE_DRIVE_CLIENT_ID:-}
+      TINYCLASS_GOOGLE_DRIVE_CLIENT_SECRET: ${TINYCLASS_GOOGLE_DRIVE_CLIENT_SECRET:-}
+      TINYCLASS_GOOGLE_DRIVE_TOKEN_KEY: ${TINYCLASS_GOOGLE_DRIVE_TOKEN_KEY:-}
+      TINYCLASS_MAIL_ENABLED: ${TINYCLASS_MAIL_ENABLED:-false}
+      TINYCLASS_MAIL_HOST: ${TINYCLASS_MAIL_HOST:-}
+      TINYCLASS_MAIL_PORT: ${TINYCLASS_MAIL_PORT:-587}
+      TINYCLASS_MAIL_USERNAME: ${TINYCLASS_MAIL_USERNAME:-}
+      TINYCLASS_MAIL_PASSWORD: ${TINYCLASS_MAIL_PASSWORD:-}
+      TINYCLASS_MAIL_AUTH: ${TINYCLASS_MAIL_AUTH:-true}
+      TINYCLASS_MAIL_FROM: ${TINYCLASS_MAIL_FROM:-noreply@tinyclass.test}
+      TINYCLASS_MAIL_OUTBOX_KEY: ${TINYCLASS_MAIL_OUTBOX_KEY:-}
+      TINYCLASS_STORAGE_QUOTA_BYTES: ${TINYCLASS_STORAGE_QUOTA_BYTES:-5368709120}
+    networks:
+      - proxy
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  postgres:
+    image: postgres:17.11-alpine
+    restart: unless-stopped
+    logging: *service-logging
+    environment:
+      POSTGRES_DB: tinyclass
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${TINYCLASS_DB_ADMIN_PASSWORD:?Set TINYCLASS_DB_ADMIN_PASSWORD}
+      TINYCLASS_DB_PASSWORD: ${TINYCLASS_DB_PASSWORD:?Set TINYCLASS_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/10-tinyclass.sql:ro
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tinyclass -d tinyclass"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.31.94.0/28
+          ip_range: 172.31.94.8/29
+  database:
+    internal: true
+
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_data:

@@ -15,10 +15,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
+import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties="tinyclass.auth.attempt-limit=1000")
 @ActiveProfiles("test")
@@ -49,6 +56,53 @@ class CommunicationTests {
     JsonNode edit(ApiBrowser t,JsonNode row,String title)throws Exception{var r=t.put(path(row),Map.of("version",row.path("version").longValue(),"title",title,"body","Nội dung mới cho gia đình.","reason","Private correction reason"));assertThat(r.status()).as("%s",r.body()).isEqualTo(200);return r.data();}
     long unread(ApiBrowser p)throws Exception{var r=p.get("/notifications/unread-count");assertThat(r.status()).as("%s",r.body()).isEqualTo(200);return r.data().path("unreadCount").longValue();}
     void withdraw(){jdbc.update("update class_enrollments set status='WITHDRAWN',ended_at=now(),status_changed_at=now() where id=?",UUID.fromString(enrollment));}
+
+    @Test
+    void majorEventsEmailOnlyVerifiedParentsWhoOptInAndKeepPrivateDetailsInTheApp() throws Exception {
+        String address = "events-" + UUID.randomUUID() + "@example.test";
+        UUID recipient = parent(address, true);
+        link(child, recipient);
+        String settings = "/family/notification-preferences";
+        try (var teacher = login(TEACHER); var subscriber = login(address); var unverified = login(UNVERIFIED)) {
+            assertThat(subscriber.get(settings).data().path("emailEnabled").booleanValue()).isFalse();
+            assertThat(teacher.get(settings).status()).isEqualTo(403);
+            assertThat(unverified.put(settings, Map.of("emailEnabled", true)).status()).isEqualTo(403);
+            var enabled = subscriber.put(settings, Map.of("emailEnabled", true));
+            assertThat(enabled.status()).isEqualTo(200);
+            assertThat(enabled.data().path("emailEnabled").booleanValue()).isTrue();
+
+            var lesson = teacher.post("/lessons", Map.of("title", "Nội dung học riêng",
+                    "defaultCompletionMode", "TEACHER_REVIEW", "defaultResponseTypes", List.of("TEXT"), "topicIds", List.of(),
+                    "blocks", List.of(Map.of("type", "TEXT", "textContent", "Đọc cùng cô.")))).data();
+            assertThat(teacher.post("/lessons/" + lesson.path("id").stringValue() + "/publish", Map.of("version", 0)).status())
+                    .isEqualTo(200);
+            var assignment = teacher.post("/assignments", Map.of("title", "Bài học riêng của bé", "sourceType", "LESSON",
+                    "lessonId", lesson.path("id").stringValue(), "targetType", "CLASS", "classId", classroom,
+                    "availableAt", Instant.now().minusSeconds(60).toString(), "clientRequestId", UUID.randomUUID())).data();
+            String assignmentId = assignment.path("id").stringValue();
+            assertThat(teacher.post("/assignments/" + assignmentId + "/publish", Map.of("version", 0)).status()).isEqualTo(200);
+            assertThat(jdbc.queryForList("""
+                    select n.recipient_user_id from account_mail_outbox o join notifications n on n.id = o.notification_id
+                    where n.type = 'ASSIGNMENT_PUBLISHED' and n.source_id = ?
+                    """, UUID.class, UUID.fromString(assignmentId))).containsExactly(recipient);
+
+            String message = awaitUpdateEmail(address);
+            assertThat(message).contains("/family/updates").doesNotContain("Bài học riêng của bé", "Bé bảng tin", assignmentId);
+            assertThat(subscriber.put(settings, Map.of("emailEnabled", false)).data().path("emailEnabled").booleanValue()).isFalse();
+        }
+    }
+
+    private String awaitUpdateEmail(String address) {
+        URI uri = URI.create("http://127.0.0.1:18026/view/latest.txt?query="
+                + URLEncoder.encode("to:" + address, StandardCharsets.UTF_8));
+        try (var http = HttpClient.newHttpClient()) {
+            return await().atMost(Duration.ofSeconds(8)).until(() -> {
+                var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2)).GET().build();
+                var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                return response.statusCode() == 200 && response.body().contains("/family/updates") ? response.body() : null;
+            }, Objects::nonNull);
+        }
+    }
 
     @Test void draftIsPrivateAndPublishCreatesOneScopedUpdate()throws Exception{
         try(var t=login(TEACHER);var p=login(PARENT);var o=login(OUTSIDER)){

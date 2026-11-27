@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
+import { e2eConsent } from "./privacy-fixtures";
 import { readFileSync } from "node:fs";
 import type { APIRequestContext, Page } from "@playwright/test";
 
@@ -203,7 +205,7 @@ export function registerStudentNoteFlows(
   }) => {
     test.setTimeout(110_000);
     const runtime: string[] = [];
-    page.on("pageerror", (error) => runtime.push(error.message));
+    collectPageErrors(page, runtime);
     await login(page);
     let response = await write(page.request, "/classes", {
       name: className,
@@ -242,6 +244,7 @@ export function registerStudentNoteFlows(
           (
             await write(parent.request, "/guardian-invitations/accept", {
               token,
+              consent: e2eConsent,
               relationshipLabel: "Gia đình",
             })
           ).status(),
@@ -671,7 +674,9 @@ export function registerStudentNoteFlows(
         .getByRole("button", { name: "Cập nhật hành trình", exact: true })
         .click();
       await expect(card(parent, sharedTitle)).toHaveCount(0);
-      await page.getByLabel("Bao gồm nhận xét lưu trữ").check();
+      const archivedFilter = page.getByLabel("Bao gồm nhận xét lưu trữ");
+      await archivedFilter.click();
+      await expect(archivedFilter).toBeChecked();
       await expect(card(page, sharedTitle)).toContainText("Đã lưu trữ");
       await capture(page, "teacher-archived-375");
       await card(page, sharedTitle)
@@ -707,10 +712,13 @@ export function registerStudentNoteFlows(
           )
         ).status(),
       ).toBe(200);
+      const studentProfile = await page.request.get(`/api/v1/students/${child}`);
+      expect(studentProfile.ok()).toBeTruthy();
+      const studentVersion = (await studentProfile.json()).data.version;
       expect(
         (
           await write(page.request, `/students/${child}/archive`, {
-            version: 0,
+            version: studentVersion,
             reason: "Lưu hồ sơ để xem lại.",
           })
         ).status(),

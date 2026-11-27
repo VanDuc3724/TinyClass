@@ -3,7 +3,9 @@ package com.tinyclass.config;
 import com.tinyclass.common.web.ApiErrorWriter;
 import com.tinyclass.auth.*;
 import com.tinyclass.auth.google.*;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
 import org.springframework.context.annotation.Bean;
@@ -20,14 +22,18 @@ import org.springframework.security.web.authentication.session.*;
 import org.springframework.security.web.context.*;
 import org.springframework.security.web.csrf.*;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.session.web.http.DefaultCookieSerializer;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
+    private static final Pattern SESSION_ID = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ApiErrorWriter errors,
             UserAccountRepository users, SecurityContextRepository contexts,
-            CsrfTokenRepository csrfTokens, SessionAuthenticationStrategy sessions,
+            CsrfTokenRepository csrfTokens, SessionAuthenticationStrategy sessions, SessionLifetime lifetime,
             ObjectProvider<ClientRegistrationRepository> registrations, GoogleLoginHandlers googleHandlers) throws Exception {
         http.authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, "/api/v1/health").permitAll()
@@ -37,6 +43,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/invitations/preview", "/api/v1/auth/email-verifications/confirm",
                                 "/api/v1/auth/password-reset-requests", "/api/v1/auth/password-resets", "/api/v1/auth/google/start").permitAll()
                         .requestMatchers("/api/v1/auth/me", "/api/v1/auth/logout").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/child-mode/email-code", "/api/v1/auth/child-mode/unlock").hasRole("PARENT")
                         .requestMatchers("/api/v1/notifications", "/api/v1/notifications/**").hasAnyRole("TEACHER","PARENT")
                         .requestMatchers("/api/v1/game-attempts/**").hasAnyRole("TEACHER","PARENT")
                         .requestMatchers("/api/v1/games", "/api/v1/games/**", "/api/v1/game-assignments", "/api/v1/game-assignments/**").hasRole("TEACHER")
@@ -65,7 +72,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionAuthenticationStrategy(sessions))
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens))
                 .requestCache(AbstractHttpConfigurer::disable)
-                .addFilterBefore(new SessionAccountFilter(users, errors), AuthorizationFilter.class)
+                .addFilterBefore(new SessionAccountFilter(users, errors, lifetime), AuthorizationFilter.class)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
@@ -92,14 +99,44 @@ public class SecurityConfig {
     }
 
     @Bean
-    PasswordEncoder passwordEncoder() { return new Pbkdf2PasswordEncoder("", 16, 310000,
-            Pbkdf2PasswordEncoder.SecretKeyFactoryAlgorithm.PBKDF2WithHmacSHA256); }
+    PasswordEncoder passwordEncoder() {
+        var algorithm = Pbkdf2PasswordEncoder.SecretKeyFactoryAlgorithm.PBKDF2WithHmacSHA256;
+        var current = new Pbkdf2PasswordEncoder("", 16, 600000, algorithm);
+        var encoder = new DelegatingPasswordEncoder("pbkdf2-sha256-600k", Map.of("pbkdf2-sha256-600k", current));
+        encoder.setDefaultPasswordEncoderForMatches(new Pbkdf2PasswordEncoder("", 16, 310000, algorithm));
+        return encoder;
+    }
 
     @Bean
-    AuthenticationManager authenticationManager(DatabaseUserDetailsService users, PasswordEncoder passwords) {
+    AuthenticationManager authenticationManager(DatabaseUserDetailsService users, PasswordEncoder passwords,
+            PasswordHashUpgradeService upgrades) {
         var provider = new DaoAuthenticationProvider(users);
         provider.setPasswordEncoder(passwords);
+        provider.setUserDetailsPasswordService(upgrades);
         return new ProviderManager(provider);
+    }
+
+    @Bean
+    DefaultCookieSerializer cookieSerializer(@Value("${server.servlet.session.cookie.secure:false}") boolean secure) {
+        var cookies = new DefaultCookieSerializer() {
+            @Override
+            public List<String> readCookieValues(HttpServletRequest request) {
+                return super.readCookieValues(request).stream().filter(id -> SESSION_ID.matcher(id).matches()).toList();
+            }
+
+            @Override
+            public void writeCookieValue(CookieValue value) {
+                if (value.getCookieMaxAge() < 0) {
+                    value.setCookieMaxAge(SessionLifetime.cookieMaxAge(value.getRequest().getSession(false)));
+                }
+                super.writeCookieValue(value);
+            }
+        };
+        cookies.setCookieName("JSESSIONID");
+        cookies.setUseHttpOnlyCookie(true);
+        cookies.setUseSecureCookie(secure);
+        cookies.setSameSite("Lax");
+        return cookies;
     }
 
     @Bean

@@ -16,11 +16,10 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import java.net.*;
-import java.net.http.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.tinyclass.support.ConsentFixtures.acceptedConsent;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "tinyclass.auth.attempt-limit=1000", "tinyclass.mail.cooldown-seconds=0"
@@ -41,7 +40,7 @@ class GoogleOidcTests {
     }
 
     @Test
-    void trustedGoogleRegistrationCreatesOneParentIdentityAndChildLinkWithoutAPassword() throws Exception {
+    void trustedGoogleRegistrationRequiresExplicitConsentBeforeCreatingAChildLink() throws Exception {
         try (var teacher = login(TEACHER); var parent = browser()) {
             var invitation = invitation(teacher, "qa-parent@gmail.com");
             var result = flow(parent, Map.of("intent", "REGISTER", "invitationToken", invitation));
@@ -53,6 +52,9 @@ class GoogleOidcTests {
             var user = users.findByEmail("qa-parent@gmail.com").orElseThrow();
             assertThat(user.getPasswordHash()).isNull();
             assertThat(jdbc.queryForObject("select count(*) from auth_identities", Integer.class)).isEqualTo(1);
+            assertThat(result.data().path("nextPath").stringValue()).startsWith("/invite#token=");
+            assertThat(jdbc.queryForObject("select count(*) from student_guardians", Integer.class)).isZero();
+            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation, "consent", acceptedConsent())).status()).isEqualTo(200);
             assertThat(jdbc.queryForObject("select count(*) from student_guardians", Integer.class)).isEqualTo(1);
             assertThat(parent.get("/family/children").data().size()).isEqualTo(1);
             assertThat(parent.get("/classes").status()).isEqualTo(403);
@@ -67,6 +69,7 @@ class GoogleOidcTests {
             provider.scenario(new Scenario("workspace", "parent@school.example.test", true, "school.example.test", "Workspace parent", Fault.NONE));
             var invitation = invitation(teacher, "parent@school.example.test");
             assertThat(flow(parent, Map.of("intent", "REGISTER", "invitationToken", invitation)).data().path("status").stringValue()).isEqualTo("SUCCESS");
+            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation, "consent", acceptedConsent())).status()).isEqualTo(200);
             assertThat(parent.get("/family/children").data().size()).isEqualTo(1);
         }
     }
@@ -82,7 +85,7 @@ class GoogleOidcTests {
             assertThat(parent.get("/family/children").status()).isEqualTo(403);
             assertThat(jdbc.queryForObject("select count(*) from student_guardians", Integer.class)).isZero();
             assertThat(parent.post("/auth/email-verifications/confirm", Map.of("token", mailToken(email))).status()).isEqualTo(200);
-            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation)).status()).isEqualTo(200);
+            assertThat(parent.post("/guardian-invitations/accept", Map.of("token", invitation, "consent", acceptedConsent())).status()).isEqualTo(200);
             assertThat(parent.get("/family/children").data().size()).isEqualTo(1);
         }
     }
@@ -252,13 +255,7 @@ class GoogleOidcTests {
         for (var item : query.split("&")) { var pair = item.split("=", 2); result.put(URLDecoder.decode(pair[0], StandardCharsets.UTF_8), pair.length > 1 ? URLDecoder.decode(pair[1], StandardCharsets.UTF_8) : ""); }
         return result;
     }
-    private String mailToken(String email) throws Exception {
-        try (var http = HttpClient.newHttpClient()) {
-            var response = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:18026/view/latest.txt?query="
-                    + URLEncoder.encode("to:" + email, StandardCharsets.UTF_8))).GET().build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).isEqualTo(200);
-            var matcher = Pattern.compile("#token=([A-Za-z0-9_-]{43})").matcher(response.body());
-            assertThat(matcher.find()).isTrue(); return matcher.group(1);
-        }
+    private String mailToken(String email) {
+        return MailpitInbox.awaitActiveToken(jdbc, email);
     }
 }

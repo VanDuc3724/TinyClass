@@ -27,8 +27,9 @@ public class PasswordSetupService {
         if (!recent.matches(proof, user)) throw recent.required();
         if (!cooldown.allow(user.getEmail())) throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "EMAIL_COOLDOWN", "Chờ một phút trước khi yêu cầu gửi lại email.");
         consume(actor);
-        String raw = SecretTokens.generate(); tokens.saveAndFlush(new AuthToken(actor, "SET_PASSWORD", raw, 1800));
-        mailer.send(user.getEmail(), "TinyClass — Thiết lập mật khẩu",
+        String raw = SecretTokens.generate();
+        var token = tokens.saveAndFlush(new AuthToken(actor, "SET_PASSWORD", raw, 1800));
+        mailer.enqueue(token, user.getEmail(), "TinyClass — Thiết lập mật khẩu",
                 "Bạn đã yêu cầu thêm mật khẩu cho tài khoản TinyClass. Mở liên kết trong trình duyệt đang đăng nhập, trong 30 phút:\n\n"
                         + mailer.link("/set-password", "token=" + raw) + "\n\nNếu không yêu cầu, bỏ qua email. Phương thức Google vẫn được giữ.");
         return true;

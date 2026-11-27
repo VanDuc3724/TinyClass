@@ -33,6 +33,7 @@ public class Student extends BaseEntity {
     }
     public void archive() { status = "ARCHIVED"; archivedAt = Timestamps.now(); }
     public void restore() { status = "ACTIVE"; archivedAt = null; }
+    public void recordBirthDate(LocalDate birthDate) { this.birthDate = birthDate; }
     public UUID getTeacherId() { return teacherId; }
     public String getFullName() { return fullName; }
     public String getPreferredName() { return preferredName; }

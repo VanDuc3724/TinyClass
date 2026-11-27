@@ -10,13 +10,14 @@ import java.util.UUID;
 import java.time.Instant;
 
 public final class UserPrincipal implements UserDetails, CredentialsContainer {
+    private static final long serialVersionUID = 1L;
     private final UUID id;
     private final String email;
     private final String role;
     private final boolean enabled;
     private final Instant passwordChangedAt;
     private final long credentialVersion;
-    private String password;
+    private transient String password;
 
     public UserPrincipal(UserAccount user) {
         id = user.getId();

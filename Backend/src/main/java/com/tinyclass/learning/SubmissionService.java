@@ -3,6 +3,7 @@ package com.tinyclass.learning;
 import com.tinyclass.common.api.*;
 import com.tinyclass.common.persistence.DomainStore;
 import com.tinyclass.family.GuardianService;
+import com.tinyclass.family.ChildPrivacyService;
 import com.tinyclass.learning.SubmissionDtos.*;
 import com.tinyclass.storage.*;
 import org.springframework.stereotype.Service;
@@ -20,8 +21,9 @@ public class SubmissionService {
     private final AssignmentService assignments;
     private final GuardianService guardians;
     private final FileService files;
-    public SubmissionService(DomainStore db,AssignmentService assignments,GuardianService guardians,FileService files) {
-        this.db=db; this.assignments=assignments; this.guardians=guardians; this.files=files;
+    private final ChildPrivacyService privacy;
+    public SubmissionService(DomainStore db,AssignmentService assignments,GuardianService guardians,FileService files,ChildPrivacyService privacy) {
+        this.db=db; this.assignments=assignments; this.guardians=guardians; this.files=files; this.privacy=privacy;
     }
 
     public Map<String,Object> workspace(UUID parent,UUID child,UUID item,int page,int size) {
@@ -32,7 +34,7 @@ public class SubmissionService {
         long cycle=progress==null?0:number(progress,"reviewCycle");
         var own=db.rows("select id from submissions where assignment_item_id=? and student_id=? and submitted_by=? and review_cycle=? and status='DRAFT'",item,child,parent,cycle);
         var result=new LinkedHashMap<String,Object>();
-        result.put("allowedResponseTypes",context.get("allowedResponseTypes")); result.put("reviewCycle",cycle); result.put("progress",progress);
+        result.put("allowedResponseTypes",responseTypes(parent,child,context)); result.put("reviewCycle",cycle); result.put("progress",progress);
         result.put("canEdit",writable&&(progress==null||!"COMPLETED".equals(progress.get("status"))));
         result.put("canCreate",writable&&(progress==null||!Set.of("COMPLETED","SUBMITTED").contains(progress.get("status"))));
         result.put("ownDraft",own.isEmpty()?null:familyDetail(parent,child,id(own.getFirst(),"id")));
@@ -56,7 +58,7 @@ public class SubmissionService {
         var ref=reference(submission); UUID child=id(ref,"studentId"),item=id(ref,"assignmentItemId");
         var access=familyWriteAccess(parent,child,item); requireReview(access);
         var progress=lockProgress(item,child); var row=locked(submission); editable(parent,row,progress); version(row,input.version());
-        validateResponse(parent,child,item,input.textResponse(),input.fileIds(),responseTypes(access),false);
+        validateResponse(parent,child,item,input.textResponse(),input.fileIds(),responseTypes(parent,child,access),false);
         db.update("update submissions set text_response=?,version=version+1,updated_at=now() where id=?",clean(input.textResponse()),submission);
         db.update("delete from submission_attachments where submission_id=?",submission);
         int position=0; for(UUID file:input.fileIds()) db.update("insert into submission_attachments(submission_id,file_id,position) values(?,?,?)",submission,file,position++);
@@ -71,7 +73,7 @@ public class SubmissionService {
         if("SUBMITTED".equals(row.get("status"))&&number(row,"reviewCycle")==number(progress,"reviewCycle")) return familyDetail(parent,child,submission);
         editable(parent,row,progress); version(row,input.version()); requireNew(progress);
         var attached=db.rows("select file_id from submission_attachments where submission_id=? order by position",submission).stream().map(f->id(f,"fileId")).toList();
-        validateResponse(parent,child,item,text(row,"textResponse"),attached,responseTypes(access),true);
+        validateResponse(parent,child,item,text(row,"textResponse"),attached,responseTypes(parent,child,access),true);
         db.update("update submissions set status='SUBMITTED',submitted_at=now(),version=version+1,updated_at=now() where id=?",submission);
         db.update("update student_progress set status='SUBMITTED',updated_at=now(),version=version+1 where id=?",progress.get("id"));
         event(parent,item,child,submission,"SUBMITTED",number(progress,"reviewCycle"),null,progress);
@@ -85,7 +87,7 @@ public class SubmissionService {
         var row=reference(submission); if(!child.equals(id(row,"studentId"))) throw missing();
         UUID item=id(row,"assignmentItemId"); var access=assignments.itemAccess(parent,child,item,true,false); requireReview(access);
         var progress=progress(item,child); if(progress==null) throw missing(); editable(parent,row,progress);
-        return files.uploadSubmission(parent,id(access,"teacherId"),child,item,part,responseTypes(access),trace);
+        return files.uploadSubmission(parent,id(access,"teacherId"),child,item,part,responseTypes(parent,child,access),trace);
     }
 
     public PageResponse<Map<String,Object>> familyList(UUID parent,UUID child,UUID item,int page,int size) {
@@ -134,7 +136,7 @@ public class SubmissionService {
         String feedback=clean(input.feedbackText());
         if("CHANGES_REQUESTED".equals(input.outcome())&&feedback==null) throw problem("FEEDBACK_REQUIRED","Ghi nhận xét để gia đình biết cần bổ sung điều gì.");
         if(input.feedbackAudioFileId()!=null) {
-            var audio=files.owned(teacher,input.feedbackAudioFileId());
+            var audio=files.ownedForAssociation(teacher,input.feedbackAudioFileId());
             if(!"READY".equals(audio.getStatus())||!"REVIEW_ASSET".equals(audio.getPurpose())||!audio.getMimeType().startsWith("audio/")) throw problem("INVALID_FEEDBACK_AUDIO","Phản hồi âm thanh cần tệp âm thanh sẵn sàng của giáo viên.");
         }
         db.update("update submissions set status=?,reviewed_by=?,reviewed_at=now(),feedback_text=?,feedback_audio_file_id=?,version=version+1,updated_at=now() where id=?",input.outcome(),teacher,feedback,input.feedbackAudioFileId(),submission);
@@ -171,13 +173,43 @@ public class SubmissionService {
     private FileService.Content fileContent(Map<String,Object> row,UUID file) {
         if(file.equals(id(row,"feedbackAudioFileId"))) return files.content(files.owned(id(row,"teacherId"),file));
         db.one("select file_id from submission_attachments where submission_id=? and file_id=?",row.get("id"),file);
-        return files.content(files.submissionAsset(file,id(row,"studentId"),id(row,"assignmentItemId")));
+        UUID child = id(row, "studentId");
+        var attachment = files.submissionAsset(file, child, id(row, "assignmentItemId"));
+        var types = new HashSet<>(Set.of(FileService.responseType(attachment.getMimeType())));
+        privacy.restrictSubmissionMedia(attachment.getUploadedBy(), child, types);
+        if (types.isEmpty()) throw missing();
+        return files.content(attachment);
     }
 
     private Map<String,Object> decorate(Map<String,Object> row) {
         UUID item=id(row,"assignmentItemId"),child=id(row,"studentId"),submission=id(row,"id");
-        row.remove("teacherId"); row.put("attachments",db.rows("select f.id,f.original_name,f.mime_type,f.size_bytes,f.status from submission_attachments t join files f on f.id=t.file_id where t.submission_id=? order by t.position",submission));
+        row.remove("teacherId");
+        row.put("attachments", visibleAttachments(submission, child));
         row.put("events",events(item,child)); row.put("progress",progress(item,child)); return row;
+    }
+
+    private List<Map<String, Object>> visibleAttachments(UUID submission, UUID child) {
+        var attachments = db.rows("""
+                select f.id, f.uploaded_by, f.original_name, f.mime_type, f.size_bytes, f.status
+                from submission_attachments a join files f on f.id = a.file_id
+                where a.submission_id = ? order by a.position
+                """, submission);
+        var allowedByUploader = new HashMap<UUID, Set<String>>();
+        var visible = new ArrayList<Map<String, Object>>();
+        for (var attachment : attachments) {
+            UUID uploader = (UUID) attachment.remove("uploadedBy");
+            String type = FileService.responseType(text(attachment, "mimeType"));
+            if (type.equals("IMAGE") || type.equals("VIDEO")) {
+                var allowed = allowedByUploader.computeIfAbsent(uploader, actor -> {
+                    var types = new HashSet<>(Set.of("IMAGE", "VIDEO"));
+                    privacy.restrictSubmissionMedia(actor, child, types);
+                    return types;
+                });
+                if (!allowed.contains(type)) continue;
+            }
+            visible.add(attachment);
+        }
+        return visible;
     }
     private List<Map<String,Object>> events(UUID item,UUID child) { return db.rows("select e.id,e.event_type,e.review_cycle,e.reason,e.created_at,u.display_name as actor_name from submission_events e join users u on u.id=e.actor_id where e.assignment_item_id=? and e.student_id=? order by e.review_cycle desc,e.created_at desc,e.id desc",item,child); }
     private void event(UUID actor,UUID item,UUID child,UUID submission,String type,long cycle,String reason,Map<String,Object> before) {
@@ -209,8 +241,11 @@ public class SubmissionService {
     }
     private void requireNew(Map<String,Object> progress) {if(Set.of("SUBMITTED","COMPLETED").contains(progress.get("status")))throw conflict("SUBMISSION_NOT_OPEN","Bài đang chờ duyệt hoặc đã hoàn thành; không gửi thêm lúc này.");}
     private void requireReview(Map<String,Object> access) {if(!"TEACHER_REVIEW".equals(access.get("completionMode")))throw conflict("INVALID_COMPLETION_MODE","Bài này không yêu cầu nộp sản phẩm để giáo viên duyệt.");}
-    private Set<String> responseTypes(Map<String,Object> access) {
-        var result=new HashSet<String>(); if(access.get("allowedResponseTypes") instanceof List<?> values) values.forEach(v->result.add(v.toString()));return result;
+    private Set<String> responseTypes(UUID parent, UUID child, Map<String,Object> access) {
+        var result = new LinkedHashSet<String>();
+        if (access.get("allowedResponseTypes") instanceof List<?> values) values.forEach(value -> result.add(value.toString()));
+        privacy.restrictSubmissionMedia(parent, child, result);
+        return result;
     }
     private void validateResponse(UUID parent,UUID child,UUID item,String text,List<UUID> attached,Set<String> types,boolean sending) {
         if(attached.size()>5||new HashSet<>(attached).size()!=attached.size())throw problem("INVALID_ATTACHMENTS","Chọn tối đa 5 tệp riêng biệt.");

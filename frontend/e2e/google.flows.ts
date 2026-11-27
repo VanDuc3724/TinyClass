@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
+import { acceptWithConsent } from "./privacy-fixtures";
+import { testMailLink } from "./mail-fixtures";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 // The provider in these browser tests is local and test-only. No real Google credentials.
@@ -43,8 +46,9 @@ export function registerGoogleFlows(
     page,
   }) => {
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    collectPageErrors(page, errors);
     await login(page, teacherEmail, teacherPassword, "/teacher");
+    await expect(page.getByRole("heading", { name: /^Xin chào,/ })).toBeVisible();
     const original = (await (await page.request.get("/api/v1/auth/me")).json())
       .data;
     await page.goto("/teacher/account");
@@ -86,6 +90,7 @@ export function registerGoogleFlows(
     await page.getByRole("button", { name: "Tiếp tục với Google" }).click();
     await selectIdentity(page, "teacher");
     await expect(page).toHaveURL(/\/teacher$/);
+    await expect(page.getByRole("heading", { name: /^Xin chào,/ })).toBeVisible();
     const current = (await (await page.request.get("/api/v1/auth/me")).json())
       .data;
     expect(current.id).toBe(original.id);
@@ -115,13 +120,14 @@ export function registerGoogleFlows(
     try {
       const parent = await context.newPage();
       const errors: string[] = [];
-      parent.on("pageerror", (error) => errors.push(error.message));
+      collectPageErrors(parent, errors);
       await parent.goto(invitationUrl);
       await parent
         .getByLabel("Họ và tên phụ huynh")
         .fill("Ba Bông (Google demo)");
       await parent.getByRole("button", { name: "Đăng ký với Google" }).click();
       await selectIdentity(parent, "parent");
+      await acceptWithConsent(parent);
       await expect(
         parent.getByRole("heading", { name: childName, exact: true }),
       ).toBeVisible();
@@ -178,20 +184,7 @@ export function registerGoogleFlows(
           exact: false,
         }),
       ).toBeVisible();
-      let setupLink = "";
-      await expect
-        .poll(async () => {
-          const mail = await parent.request.get(
-            `http://127.0.0.1:18026/view/latest.txt?query=${encodeURIComponent(`to:${parentEmail}`)}`,
-          );
-          setupLink =
-            (mail.ok() ? await mail.text() : "").match(
-              /http:\/\/127\.0\.0\.1:5174\/set-password#[^\s]+/,
-            )?.[0] || "";
-          return !!setupLink;
-        })
-        .toBe(true);
-      await parent.goto(setupLink);
+      await parent.goto(await testMailLink(parent.request, parentEmail, "set-password"));
       await parent
         .getByLabel("Mật khẩu mới", { exact: true })
         .fill(parentPassword);

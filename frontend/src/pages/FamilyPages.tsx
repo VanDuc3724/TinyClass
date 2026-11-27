@@ -17,6 +17,7 @@ import { dateLabel } from "../lib/format";
 import { api } from "../lib/api";
 import { useResource } from "../lib/hooks";
 import FamilyOverviewPanel from "./FamilyOverviewPanel";
+import FamilyPrivacyPanel from "./FamilyPrivacyPanel";
 import { UpdatesOverviewPanel } from "./DashboardParts";
 import type { FamilyDashboard, FamilyHomeOverview } from "../lib/dashboard";
 import styles from "./FamilyPages.module.css";
@@ -298,6 +299,7 @@ export function FamilyChildPage() {
           </div>
         </dl>
       </section>
+      <FamilyPrivacyPanel key={child.id} child={child.id} />
       <div className="section-heading section-heading-plain">
         <div>
           <h2>Lớp học của bé</h2>

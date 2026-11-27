@@ -7,6 +7,8 @@ import GoogleButton from "../auth/GoogleButton";
 import { Brand, ErrorNotice, Field, Icon, Loading } from "../components/ui";
 import { api } from "../lib/api";
 import { useResource } from "../lib/hooks";
+import PrivacyConsentFields from "./PrivacyConsentFields";
+import { readConsent, type PrivacyNotice } from "../lib/privacy";
 import { AuthLayout } from "./AuthPages";
 
 function useLinkSecrets() {
@@ -43,6 +45,13 @@ export default function InvitationPage() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null);
   const [googleName, setGoogleName] = useState("");
+  const readyForConsent = resource.data?.status === "PENDING" && auth.account?.role === "PARENT" && !!auth.account.emailVerifiedAt;
+  const privacyNotice = useResource(useCallback(
+    (signal) => readyForConsent
+      ? api.post<PrivacyNotice>("/family/invitations/privacy-notice", { token }, signal)
+      : Promise.resolve(null),
+    [readyForConsent, token],
+  ));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -67,15 +76,15 @@ export default function InvitationPage() {
   }
   async function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const label = String(
-      new FormData(event.currentTarget).get("relationshipLabel") || "",
-    );
+    if (!privacyNotice.data) return;
+    const fields = new FormData(event.currentTarget);
+    const label = String(fields.get("relationshipLabel") || "");
     setBusy(true);
     setError(null);
     try {
       const accepted = await api.post<{ studentId: string }>(
         "/guardian-invitations/accept",
-        { token, relationshipLabel: label },
+        { token, relationshipLabel: label, consent: readConsent(fields, privacyNotice.data) },
       );
       navigate(`/family/children/${accepted.studentId}`, { replace: true });
     } catch (failure) {
@@ -236,7 +245,10 @@ export default function InvitationPage() {
                   ) : !auth.account.emailVerifiedAt ? (
                     <VerificationPrompt invitationToken={token} />
                   ) : (
-                    <form onSubmit={accept}>
+                    <>
+                      <ErrorNotice error={privacyNotice.error} retry={privacyNotice.reload} />
+                      {privacyNotice.loading && !privacyNotice.data && <Loading />}
+                      {privacyNotice.data && <form onSubmit={accept}>
                       <p className="info-notice">
                         Bạn đang đăng nhập bằng {auth.account.email}. Hồ sơ bé
                         sẽ được hiển thị sau khi nhận đúng lời mời.
@@ -249,6 +261,7 @@ export default function InvitationPage() {
                           disabled={busy}
                         />
                       </Field>
+                      <PrivacyConsentFields notice={privacyNotice.data} />
                       <button
                         className="button button-primary button-full"
                         disabled={busy}
@@ -256,7 +269,8 @@ export default function InvitationPage() {
                         {busy ? "Đang kết nối…" : "Nhận lời mời"}
                         <Icon name="arrow" />
                       </button>
-                    </form>
+                      </form>}
+                    </>
                   )}
                 </>
               )

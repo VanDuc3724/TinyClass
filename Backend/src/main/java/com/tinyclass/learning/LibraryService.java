@@ -75,7 +75,7 @@ public class LibraryService {
             } else {
                 if(clean(block.textContent())!=null) throw problem("INVALID_BLOCK","Khối tệp không chứa nội dung chữ.");
                 if(block.fileId()==null) { if(publishing) throw conflict("FILE_REQUIRED","Chọn tệp cho từng khối trước khi xuất bản."); continue; }
-                var file=files.owned(actor,block.fileId());
+                var file=files.ownedForAssociation(actor,block.fileId());
                 if(!"LESSON_ASSET".equals(file.getPurpose())) throw problem("INVALID_FILE_PURPOSE","Chỉ dùng tệp học liệu trong bài.");
                 boolean matches=switch(block.type()) { case "IMAGE"->file.getMimeType().startsWith("image/"); case "VIDEO"->file.getMimeType().startsWith("video/"); case "AUDIO"->file.getMimeType().startsWith("audio/"); case "PDF"->"application/pdf".equals(file.getMimeType()); default->false; };
                 if(!matches) throw problem("FILE_TYPE_MISMATCH","Loại tệp chưa khớp với khối nội dung.");

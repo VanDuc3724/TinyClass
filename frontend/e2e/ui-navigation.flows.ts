@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { e2eConsent } from "./privacy-fixtures";
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -142,7 +143,7 @@ export function registerUiNavigationFlows(email: string, password: string) {
     await login(page, parentEmail, "Synthetic-learning-parent-2026", "family");
     const token = new URLSearchParams(new URL(invitation.inviteUrl).hash.slice(1)).get("token");
     expect(token).toBeTruthy();
-    await post(page, "/guardian-invitations/accept", { token, relationshipLabel: "Mẹ" });
+    await post(page, "/guardian-invitations/accept", { token, relationshipLabel: "Mẹ", consent: e2eConsent });
     const childId = child.id, assignmentId = created.id;
     await page.goto(`/family/children/${childId}`);
     await expect(page.getByRole("heading", { name: "Bé kiểm thử điều hướng", exact: true })).toBeVisible();
@@ -185,6 +186,7 @@ export function registerUiNavigationFlows(email: string, password: string) {
     await page.goto(`/family/children/${childId}`);
     await page.getByRole("link", { name: "Mở góc của bé", exact: true }).click();
     await expect(page).toHaveURL(/\/kids$/);
+    await expect(page.getByRole("heading", { name: "Chào Bé kiểm thử điều hướng!", exact: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\/kids$/);
     await expect(page.getByRole("heading", { name: "Chào Bé kiểm thử điều hướng!", exact: true })).toBeVisible();
@@ -227,28 +229,15 @@ export function registerUiNavigationFlows(email: string, password: string) {
     await expect(gate).toBeHidden();
     await expect(exit).toBeFocused();
     await exit.click();
-    const answer = gate.getByRole("textbox", { name: /^Kết quả của/ });
-    const prompt = gate.locator("label");
+    const answer = gate.getByLabel("Mật khẩu phụ huynh", { exact: true });
     const confirmExit = gate.getByRole("button", { name: "Xác nhận", exact: true });
-    const sum = (text: string) => {
-      const [, first, second] = text.match(/(\d+) \+ (\d+)/)!;
-      return String(Number(first) + Number(second));
-    };
-    const originalPrompt = await prompt.innerText();
-    await answer.fill("0");
+    await answer.fill("incorrect-parent-password");
     await confirmExit.click();
-    await expect(gate.getByRole("alert")).toContainText("Vui lòng giải phép tính mới");
-    await expect(prompt).not.toHaveText(originalPrompt);
-    await expect(answer).toHaveValue("");
-    await expect(answer).toBeFocused();
-    const secondPrompt = await prompt.innerText();
-    await answer.fill(sum(originalPrompt));
-    await confirmExit.click();
-    await expect(prompt).not.toHaveText(secondPrompt);
+    await expect(gate.getByRole("alert")).toContainText("Mật khẩu xác thực lại chưa chính xác.");
     await expect(answer).toHaveValue("");
     await expect(answer).toBeFocused();
     await expect(page).toHaveURL(/\/kids$/);
-    await answer.fill(sum(await prompt.innerText()));
+    await answer.fill("Synthetic-learning-parent-2026");
     await confirmExit.click();
     await expect(page).toHaveURL(new RegExp(`/family/children/${childId}$`));
     await expect(page.getByLabel(/menu tài khoản$/i)).toBeVisible();

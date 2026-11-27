@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { collectPageErrors } from "./browser-errors";
+import { e2eConsent } from "./privacy-fixtures";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 export function registerPaymentFlows(
@@ -156,7 +158,7 @@ export function registerPaymentFlows(
   }) => {
     test.setTimeout(110_000);
     const runtime: string[] = [];
-    page.on("pageerror", (error) => runtime.push(error.message));
+    collectPageErrors(page, runtime);
     await login(page);
     let r = await write(page.request, "/classes", {
       name: "Lớp Mây Nhỏ (thu phí demo)",
@@ -201,6 +203,7 @@ export function registerPaymentFlows(
           (
             await write(parent.request, "/guardian-invitations/accept", {
               token,
+              consent: e2eConsent,
               relationshipLabel: "Gia đình",
             })
           ).status(),

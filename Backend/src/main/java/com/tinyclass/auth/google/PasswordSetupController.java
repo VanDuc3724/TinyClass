@@ -1,12 +1,15 @@
 package com.tinyclass.auth.google;
 
 import com.tinyclass.auth.*;
+import com.tinyclass.auth.AuthAttemptLimiter.Operation;
 import com.tinyclass.common.api.ApiResponse;
 import com.tinyclass.common.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -19,18 +22,15 @@ public class PasswordSetupController {
     }
     @PostMapping("/password-setup-requests")
     ApiResponse<Boolean> request(@AuthenticationPrincipal UserPrincipal actor, HttpServletRequest request) {
-        limiter.check(request.getRemoteAddr());
+        limiter.check(Operation.PASSWORD_SETUP_REQUEST, request.getRemoteAddr(), actor.id().toString());
         return ApiResponse.of(service.request(actor.id(), recent.consume(request.getSession(false), accounts.activeUser(actor.id()))));
     }
     @PostMapping("/password-setups")
     ApiResponse<Boolean> confirm(@AuthenticationPrincipal UserPrincipal actor, @Valid @RequestBody AccountRecoveryService.ResetInput input,
             HttpServletRequest request, HttpServletResponse response) {
-        limiter.check(request.getRemoteAddr());
+        limiter.check(Operation.PASSWORD_SETUP_CONFIRM, request.getRemoteAddr(), actor.id().toString(), input.token());
         boolean done = service.confirm(actor.id(), input, (String) request.getAttribute(RequestIdFilter.ATTRIBUTE));
-        new org.springframework.security.web.authentication.logout.CompositeLogoutHandler(
-                new org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler(),
-                new org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler("JSESSIONID"))
-                .logout(request, response, org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication());
+        new SecurityContextLogoutHandler().logout(request, response, SecurityContextHolder.getContext().getAuthentication());
         return ApiResponse.of(done);
     }
 }

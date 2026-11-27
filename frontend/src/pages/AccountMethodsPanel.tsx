@@ -8,7 +8,7 @@ import { startGoogle } from "../lib/google";
 import { useResource } from "../lib/hooks";
 import { ErrorNotice, Field, Icon, Loading, Modal } from "../components/ui";
 
-interface Methods {
+export interface Methods {
   hasPassword: boolean;
   googleEnabled: boolean;
   google: { id: string; email: string | null; linkedAt: string } | null;
@@ -172,14 +172,16 @@ export default function AccountMethodsPanel() {
     </section>
   );
 }
-function ReauthenticationModal({
+export function ReauthenticationModal({
   methods,
   onClose,
   onVerified,
+  description = "Xác minh bạn là chủ tài khoản trước khi thay đổi phương thức đăng nhập. Lần xác thực có hiệu lực 5 phút và dùng cho một thao tác.",
 }: {
   methods: Methods;
   onClose: () => void;
   onVerified: () => void;
+  description?: string;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null);
@@ -199,10 +201,7 @@ function ReauthenticationModal({
   }
   return (
     <Modal title="Xác thực lại tài khoản" onClose={onClose} busy={busy}>
-      <p className="muted">
-        Xác minh bạn là chủ tài khoản trước khi thay đổi phương thức đăng nhập.
-        Lần xác thực có hiệu lực 5 phút và dùng cho một thao tác.
-      </p>
+      <p className="muted">{description}</p>
       <ErrorNotice error={error} />
       {methods.hasPassword && (
         <form onSubmit={submit}>
